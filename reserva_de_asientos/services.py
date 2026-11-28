@@ -76,7 +76,7 @@ def bloquear_asientos(viajes, viaje_id, numeros, reserva_id, vence, ahora):
         for numero in numeros
     ]
     resultado = viajes.update_one(
-        {'_id': viaje_id, '$and': condiciones},
+        {'_id': viaje_id, 'estado': 'programado', '$and': condiciones},
         {
             '$set': {
                 'asientos.$[asiento].estado': 'bloqueado',
@@ -89,7 +89,7 @@ def bloquear_asientos(viajes, viaje_id, numeros, reserva_id, vence, ahora):
     return resultado.modified_count > 0
 
 
-def liberar_asientos_reserva(viajes, viaje_id, numeros, reserva_id):
+def liberar_asientos_reserva(viajes, viaje_id, numeros, reserva_id, estados=('bloqueado',)):
     viajes.update_one(
         {
             '_id': viaje_id,
@@ -97,6 +97,7 @@ def liberar_asientos_reserva(viajes, viaje_id, numeros, reserva_id):
                 '$elemMatch': {
                     'num_asiento': {'$in': numeros},
                     'reserva_id': reserva_id,
+                    'estado': {'$in': list(estados)},
                 },
             },
         },
@@ -111,7 +112,7 @@ def liberar_asientos_reserva(viajes, viaje_id, numeros, reserva_id):
             {
                 'asiento.num_asiento': {'$in': numeros},
                 'asiento.reserva_id': reserva_id,
-                'asiento.estado': {'$in': ['bloqueado', 'reservado']},
+                'asiento.estado': {'$in': list(estados)},
             },
         ],
     )

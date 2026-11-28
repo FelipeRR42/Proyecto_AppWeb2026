@@ -1,9 +1,8 @@
 import logging
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from bson import ObjectId
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema
 from pymongo.errors import PyMongoError
 from rest_framework import status
 from rest_framework.response import Response
@@ -12,7 +11,6 @@ from rest_framework.views import APIView
 from config.mongo import get_mongo_db
 from usuarios.models import Usuario
 from usuarios.permissions import (
-    IsAppAdministrator,
     IsPassengerOrAdministrator,
     is_app_administrator,
 )
@@ -27,6 +25,7 @@ from .services import (
     liberar_asientos_reserva,
     liberar_bloqueos_vencidos,
 )
+from .payment_services import PaymentFlowError, cancel_unpaid_reservation
 
 
 logger = logging.getLogger(__name__)
@@ -72,12 +71,6 @@ def _crear_documento(
     reserva_id,
     bloqueado_hasta,
 ):
-    pago_id = f'SIM-{uuid4().hex}'
-    monto = (
-        viaje.get('precio_ida_y_vuelta')
-        if values['tipo_viaje'] == 'ida_vuelta'
-        else viaje.get('precio_ida')
-    )
     return {
         '_id': reserva_id,
         'fecha_reserva': datetime.now(timezone.utc),
@@ -94,13 +87,7 @@ def _crear_documento(
             for numero in values['asientos']
         ],
         'bloqueado_hasta': bloqueado_hasta,
-        'pagos': [{
-            'id_transaccion': pago_id,
-            'monto': monto,
-            'metodo_pago': 'simulado',
-            'estado': 'pendiente',
-            'fecha_creacion': datetime.now(timezone.utc),
-        }],
+        'pagos': [],
     }
 
 
@@ -110,9 +97,23 @@ class ReservaListCreateView(APIView):
     @extend_schema(
         operation_id='reservas_listar',
         summary='Listar reservas',
+        parameters=[
+            OpenApiParameter(
+                'id_viaje',
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                description='Filtrar reservas por ObjectId de viaje.',
+            ),
+        ],
         responses={200: ReservaReadSerializer(many=True), 500: ERROR_500},
     )
     def get(self, request):
+        trip_id = request.query_params.get('id_viaje')
+        if trip_id and not ObjectId.is_valid(trip_id):
+            return Response(
+                {'detail': 'id_viaje debe ser un ObjectId válido.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             db = get_mongo_db()
             liberar_bloqueos_vencidos(db)
@@ -121,6 +122,8 @@ class ReservaListCreateView(APIView):
                 query = {
                     'pasajero_titular.id_pasajero': str(request.user.pk),
                 }
+            if trip_id:
+                query['viaje_reservado.id_viaje_reservado'] = ObjectId(trip_id)
             reservas = list(db.reservas.find(query))
             return Response(ReservaReadSerializer(reservas, many=True).data)
         except PyMongoError:
@@ -203,6 +206,30 @@ class ReservaListCreateView(APIView):
                 bloqueada_hasta,
             )
             db.reservas.insert_one(reserva)
+            if db.viajes.find_one({
+                '_id': viaje['_id'],
+                'estado': 'programado',
+            }) is None:
+                db.reservas.update_one(
+                    {'_id': reserva_id, 'estado': 'pendiente'},
+                    {
+                        '$set': {
+                            'estado': 'cancelada_viaje',
+                            'fecha_cancelacion': datetime.now(timezone.utc),
+                            'cancelada_por': 'sistema',
+                        },
+                    },
+                )
+                liberar_asientos_reserva(
+                    db.viajes,
+                    viaje['_id'],
+                    numeros_asiento,
+                    reserva_id,
+                )
+                return Response(
+                    {'detail': 'El viaje se canceló mientras se creaba la reserva.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
             return Response(
                 ReservaReadSerializer(reserva).data,
                 status=status.HTTP_201_CREATED,
@@ -388,17 +415,18 @@ class ReservaDetailView(APIView):
             reserva = db.reservas.find_one({'_id': object_id})
             if reserva is None or not self._puede_acceder(request.user, reserva):
                 return _reserva_no_encontrada()
-            if reserva.get('estado') not in ('pendiente', 'confirmada'):
+            if reserva.get('estado') != 'pendiente':
                 return Response(
-                    {'detail': 'Solo se pueden cancelar reservas pendientes o confirmadas.'},
+                    {'detail': 'Solo se pueden cancelar reservas pendientes no pagadas.'},
                     status=status.HTTP_409_CONFLICT,
                 )
-            if not _cancelar_reserva(db, reserva):
-                return Response(
-                    {'detail': 'La reserva cambió mientras se procesaba.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
+            try:
+                cancel_unpaid_reservation(db, reserva, request.user.pk)
+            except PaymentFlowError as error:
+                return Response({'detail': error.detail}, status=error.status_code)
             return Response(status=status.HTTP_204_NO_CONTENT)
+        except PaymentFlowError as error:
+            return Response({'detail': error.detail}, status=error.status_code)
         except PyMongoError:
             logger.exception('Error al eliminar reserva de MongoDB.')
             return _error_servidor()
@@ -438,66 +466,27 @@ class ReservaCancelView(APIView):
             reserva = db.reservas.find_one({'_id': object_id})
             if reserva is None or not ReservaDetailView._puede_acceder(request.user, reserva):
                 return _reserva_no_encontrada()
-            if reserva.get('estado') not in ('pendiente', 'confirmada'):
+            if reserva.get('estado') != 'pendiente':
                 return Response(
-                    {'detail': 'Solo se pueden cancelar reservas pendientes o confirmadas.'},
+                    {'detail': 'Solo se pueden cancelar reservas pendientes no pagadas.'},
                     status=status.HTTP_409_CONFLICT,
                 )
-            if not _cancelar_reserva(db, reserva):
-                return Response(
-                    {'detail': 'La reserva cambió mientras se procesaba.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
+            try:
+                cancel_unpaid_reservation(db, reserva, request.user.pk)
+            except PaymentFlowError as error:
+                return Response({'detail': error.detail}, status=error.status_code)
             cancelada = db.reservas.find_one({'_id': object_id})
             if cancelada is None:
                 return _reserva_no_encontrada()
             return Response(ReservaReadSerializer(cancelada).data)
+        except PaymentFlowError as error:
+            return Response({'detail': error.detail}, status=error.status_code)
         except PyMongoError:
             logger.exception('Error al cancelar reserva en MongoDB.')
             return _error_servidor()
         except Exception:
             logger.exception('Error inesperado al cancelar reserva.')
             return _error_servidor()
-
-
-def _cancelar_reserva(db, reserva):
-    estado_actual = reserva.get('estado')
-    nuevo_estado = 'reembolsada' if estado_actual == 'confirmada' else 'cancelada'
-    result = db.reservas.update_one(
-        {'_id': reserva['_id'], 'estado': estado_actual},
-        {
-            '$set': {
-                'estado': nuevo_estado,
-                'pagos': [
-                    {
-                        **pago,
-                        'estado': 'reembolsado',
-                        'fecha_reembolso': datetime.now(timezone.utc),
-                    }
-                    if estado_actual == 'confirmada' and pago.get('estado') == 'confirmado'
-                    else pago
-                    for pago in (reserva.get('pagos') or [])
-                ],
-            }
-        },
-    )
-    if result.modified_count == 0:
-        return False
-
-    viaje_id = reserva.get('viaje_reservado', {}).get('id_viaje_reservado')
-    numeros = [
-        asiento['num_asiento']
-        for asiento in reserva.get('asientos_reservados', [])
-        if 'num_asiento' in asiento
-    ]
-    if viaje_id is not None and numeros:
-        liberar_asientos_reserva(
-            db.viajes,
-            viaje_id,
-            numeros,
-            reserva['_id'],
-        )
-    return True
 
 
 def _compensar_bloqueo(db, serializer, numeros_asiento, reserva_id):
@@ -510,152 +499,3 @@ def _compensar_bloqueo(db, serializer, numeros_asiento, reserva_id):
         )
     except PyMongoError:
         logger.exception('No se pudo liberar un bloqueo tras fallar la reserva.')
-
-
-class _ReservaPagoView(APIView):
-    permission_classes = [IsAppAdministrator]
-    nuevo_estado_pago = None
-    nuevo_estado_reserva = None
-
-    def post(self, request, reserva_id):
-        object_id, error = ReservaDetailView._object_id(reserva_id)
-        if error is not None:
-            return error
-
-        try:
-            db = get_mongo_db()
-            liberar_bloqueos_vencidos(db)
-            reserva = db.reservas.find_one({'_id': object_id})
-            if reserva is None or not ReservaDetailView._puede_acceder(request.user, reserva):
-                return _reserva_no_encontrada()
-            if reserva.get('estado') != 'pendiente':
-                return Response(
-                    {'detail': 'La reserva venció o ya fue procesada.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            pagos = reserva.get('pagos') or []
-            if not pagos:
-                return Response(
-                    {'detail': 'La reserva no tiene un pago asociado.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            pago = pagos[-1]
-            estado_actual = pago.get('estado')
-            if estado_actual != 'pendiente':
-                return Response(
-                    {'detail': 'El pago ya fue procesado.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            ahora = datetime.now(timezone.utc)
-            pago['estado'] = self.nuevo_estado_pago
-            pago['fecha_actualizacion'] = ahora
-            if self.nuevo_estado_pago == 'confirmado':
-                pago['fecha_pago'] = ahora
-
-            reserva_actualizada = db.reservas.update_one(
-                {'_id': object_id, 'estado': 'pendiente'},
-                {
-                    '$set': {
-                        'estado': self.nuevo_estado_reserva,
-                        'pagos': pagos,
-                    },
-                },
-            )
-            if getattr(reserva_actualizada, 'modified_count', 1) == 0:
-                return Response(
-                    {'detail': 'La reserva cambió mientras se procesaba el pago.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
-            reserva['estado'] = self.nuevo_estado_reserva
-            reserva['pagos'] = pagos
-
-            viaje_id = reserva.get('viaje_reservado', {}).get('id_viaje_reservado')
-            numeros = [
-                asiento['num_asiento']
-                for asiento in reserva.get('asientos_reservados', [])
-                if 'num_asiento' in asiento
-            ]
-            if self.nuevo_estado_pago == 'confirmado':
-                db.viajes.update_one(
-                    {'_id': viaje_id},
-                    {
-                        '$set': {
-                            'asientos.$[asiento].estado': 'reservado',
-                            'asientos.$[asiento].bloqueado_hasta': None,
-                        },
-                    },
-                    array_filters=[
-                        {
-                            'asiento.num_asiento': {'$in': numeros},
-                            'asiento.reserva_id': object_id,
-                        }
-                    ],
-                )
-            else:
-                liberar_asientos_reserva(db.viajes, viaje_id, numeros, object_id)
-
-            return Response(ReservaReadSerializer(reserva).data)
-        except PyMongoError:
-            logger.exception('Error al actualizar el pago de la reserva.')
-            return _error_servidor()
-        except Exception:
-            logger.exception('Error inesperado al actualizar el pago.')
-            return _error_servidor()
-
-
-class ReservaPagoConfirmarView(_ReservaPagoView):
-    nuevo_estado_pago = 'confirmado'
-    nuevo_estado_reserva = 'confirmada'
-
-
-class ReservaPagoRechazarView(_ReservaPagoView):
-    nuevo_estado_pago = 'rechazado'
-    nuevo_estado_reserva = 'rechazada'
-
-
-class ReservaPagoReembolsarView(_ReservaPagoView):
-    permission_classes = [IsAppAdministrator]
-    def post(self, request, reserva_id):
-        object_id, error = ReservaDetailView._object_id(reserva_id)
-        if error is not None:
-            return error
-
-        try:
-            db = get_mongo_db()
-            reserva = db.reservas.find_one({'_id': object_id})
-            if reserva is None or not ReservaDetailView._puede_acceder(request.user, reserva):
-                return _reserva_no_encontrada()
-
-            pagos = reserva.get('pagos') or []
-            if not pagos or pagos[-1].get('estado') != 'confirmado':
-                return Response(
-                    {'detail': 'Solo se puede reembolsar un pago confirmado.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            pagos[-1]['estado'] = 'reembolsado'
-            pagos[-1]['fecha_reembolso'] = datetime.now(timezone.utc)
-            db.reservas.update_one(
-                {'_id': object_id, 'estado': {'$in': ['confirmada', 'cancelada']}},
-                {'$set': {'estado': 'reembolsada', 'pagos': pagos}},
-            )
-            reserva['estado'] = 'reembolsada'
-            reserva['pagos'] = pagos
-
-            viaje_id = reserva.get('viaje_reservado', {}).get('id_viaje_reservado')
-            numeros = [
-                asiento['num_asiento']
-                for asiento in reserva.get('asientos_reservados', [])
-                if 'num_asiento' in asiento
-            ]
-            liberar_asientos_reserva(db.viajes, viaje_id, numeros, object_id)
-            return Response(ReservaReadSerializer(reserva).data)
-        except PyMongoError:
-            logger.exception('Error al registrar el reembolso.')
-            return _error_servidor()
-        except Exception:
-            logger.exception('Error inesperado al registrar el reembolso.')
-            return _error_servidor()

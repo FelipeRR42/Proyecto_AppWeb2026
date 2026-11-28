@@ -38,7 +38,10 @@ class ReservaApiTests(SimpleTestCase):
             'estado': 'pendiente',
             'tipo_viaje': 'ida',
             'direccion_retorno': None,
-            'pasajero_titular': {'id_pasajero': self.pasajero_id},
+            'pasajero_titular': {
+                'id_pasajero': self.pasajero_id,
+                'nombre_completo': 'Pasajero de prueba',
+            },
             'viaje_reservado': {'id_viaje_reservado': self.viaje_id},
             'asientos_reservados': [{'num_asiento': 1}],
             'bloqueado_hasta': datetime(2026, 11, 2, 0, 5, tzinfo=timezone.utc),
@@ -101,6 +104,87 @@ class ReservaApiTests(SimpleTestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         self.reservas.find.assert_called_once_with({})
+
+    @patch('reserva_de_asientos.views.get_mongo_db')
+    def test_administrador_puede_filtrar_reservas_por_viaje(self, get_mongo_db):
+        self.client.force_authenticate(user=SimpleNamespace(
+            pk=7,
+            is_authenticated=True,
+            perfil=SimpleNamespace(rol='administrador'),
+        ))
+        self.reservas.find.return_value = [self.reserva]
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.get(f'{self.list_url}?id_viaje={self.viaje_id}')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.reservas.find.assert_called_once_with({
+            'viaje_reservado.id_viaje_reservado': self.viaje_id,
+        })
+        self.assertEqual(
+            respuesta.data[0]['nombre_pasajero'],
+            self.reserva['pasajero_titular'].get('nombre_completo'),
+        )
+
+    @patch('reserva_de_asientos.views.get_mongo_db')
+    def test_filtro_de_viaje_invalido_no_consulta_mongo(self, get_mongo_db):
+        respuesta = self.client.get(f'{self.list_url}?id_viaje=invalido')
+
+        self.assertEqual(respuesta.status_code, 400)
+        get_mongo_db.assert_not_called()
+
+    @patch('reserva_de_asientos.payment_views.get_mongo_db')
+    def test_iniciar_pago_exige_clave_idempotente(self, get_mongo_db):
+        respuesta = self.client.post(
+            f'/api/reservas/{self.reserva_id}/pagar/',
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+        get_mongo_db.assert_not_called()
+
+    @patch('reserva_de_asientos.payment_views.get_mongo_db')
+    def test_administrador_no_puede_iniciar_pago(self, get_mongo_db):
+        self.client.force_authenticate(user=SimpleNamespace(
+            pk=7,
+            is_authenticated=True,
+            perfil=SimpleNamespace(rol='administrador'),
+        ))
+
+        respuesta = self.client.post(
+            f'/api/reservas/{self.reserva_id}/pagar/',
+            {},
+            format='json',
+            HTTP_IDEMPOTENCY_KEY='payment-key',
+        )
+
+        self.assertEqual(respuesta.status_code, 403)
+        get_mongo_db.assert_not_called()
+
+    @patch('reserva_de_asientos.views.get_mongo_db')
+    def test_detalle_no_expone_clave_de_idempotencia_de_pago(self, get_mongo_db):
+        paid_reservation = {
+            **self.reserva,
+            'estado': 'confirmada',
+            'pagos': [{
+                'id_pago': 'payment-id',
+                'idempotency_key': 'private-idempotency-key',
+                'proveedor': 'pasarela',
+                'estado': 'completado',
+                'monto': 10000,
+                'moneda': 'CLP',
+                'provider_reference': 'provider-ref',
+                'checkout_url': 'https://payments.example.test/checkout',
+            }],
+        }
+        self.reservas.find_one.return_value = paid_reservation
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.get(f'/api/reservas/{self.reserva_id}/')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data['pagos'][0]['url_pago'], 'https://payments.example.test/checkout')
+        self.assertNotIn('idempotency_key', respuesta.data['pagos'][0])
+        self.assertNotIn('private-idempotency-key', respuesta.content.decode())
 
     @patch('reserva_de_asientos.views.get_mongo_db')
     def test_crear_guarda_reserva_en_mongo(self, get_mongo_db):
@@ -179,13 +263,14 @@ class ReservaApiTests(SimpleTestCase):
         self.assertEqual(reemplazar.status_code, 200)
         self.assertEqual(eliminar.status_code, 204)
         self.reservas.delete_one.assert_not_called()
-        update_filter, update_values = self.reservas.update_one.call_args.args
+        query, update = self.reservas.update_one.call_args.args
         self.assertEqual(
-            update_filter,
+            query,
             {'_id': self.reserva_id, 'estado': 'pendiente'},
         )
-        self.assertEqual(update_values['$set']['estado'], 'cancelada')
-        self.assertIn('pagos', update_values['$set'])
+        self.assertEqual(update['$set']['estado'], 'cancelada')
+        self.assertEqual(update['$set']['cancelada_por'], str(self.account_id))
+        self.assertIsInstance(update['$set']['fecha_cancelacion'], datetime)
 
     @patch('reserva_de_asientos.views.get_mongo_db')
     def test_identificador_invalido_devuelve_400(self, get_mongo_db):
@@ -303,11 +388,27 @@ class ReservaApiTests(SimpleTestCase):
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.data['estado'], 'cancelada')
-        update_filter = self.reservas.update_one.call_args.args[0]
-        update_values = self.reservas.update_one.call_args.args[1]['$set']
-        self.assertEqual(update_filter, {'_id': self.reserva_id, 'estado': 'pendiente'})
-        self.assertEqual(update_values['estado'], 'cancelada')
+        self.reservas.update_one.assert_called_once()
+        query, update = self.reservas.update_one.call_args.args
+        self.assertEqual(query, {'_id': self.reserva_id, 'estado': 'pendiente'})
+        self.assertEqual(update['$set']['estado'], 'cancelada')
         self.viajes.update_one.assert_called_once()
+
+    @patch('reserva_de_asientos.views.get_mongo_db')
+    def test_cancelar_reserva_pagada_requiere_solicitar_reembolso(self, get_mongo_db):
+        self.reservas.find_one.return_value = {
+            **self.reserva,
+            'estado': 'confirmada',
+        }
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.post(
+            f'/api/reservas/{self.reserva_id}/cancelar/',
+        )
+
+        self.assertEqual(respuesta.status_code, 409)
+        self.reservas.update_one.assert_not_called()
+        self.viajes.update_one.assert_not_called()
 
     @patch('reserva_de_asientos.views.get_mongo_db')
     def test_crear_compensa_bloqueo_si_falla_el_insert(self, get_mongo_db):
@@ -342,99 +443,6 @@ class ReservaApiTests(SimpleTestCase):
 
         self.assertEqual(respuesta.status_code, 400)
         self.reservas.update_one.assert_not_called()
-
-    @patch('reserva_de_asientos.views.get_mongo_db')
-    def test_confirmar_pago_actualiza_reserva_y_asientos(self, get_mongo_db):
-        self.client.force_authenticate(user=SimpleNamespace(
-            pk=7,
-            is_authenticated=True,
-            perfil=SimpleNamespace(rol='administrador'),
-        ))
-        reserva = {
-            **self.reserva,
-            'pagos': [{
-                'id_transaccion': 'SIM-1',
-                'monto': 32000,
-                'metodo_pago': 'simulado',
-                'estado': 'pendiente',
-            }],
-        }
-        self.reservas.find_one.return_value = reserva
-        self.reservas.update_one.return_value = SimpleNamespace(modified_count=1)
-        self.viajes.update_one.return_value = SimpleNamespace(modified_count=1)
-        get_mongo_db.return_value = self.db
-
-        respuesta = self.client.post(
-            f'/api/reservas/{self.reserva_id}/pago/confirmar/',
-        )
-
-        self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.data['estado'], 'confirmada')
-        self.assertEqual(respuesta.data['pagos'][0]['estado'], 'confirmado')
-        seat_update = self.viajes.update_one.call_args.args[1]['$set']
-        self.assertEqual(
-            seat_update['asientos.$[asiento].estado'],
-            'reservado',
-        )
-
-    @patch('reserva_de_asientos.views.get_mongo_db')
-    def test_rechazar_pago_libera_asientos(self, get_mongo_db):
-        self.client.force_authenticate(user=SimpleNamespace(
-            pk=7,
-            is_authenticated=True,
-            perfil=SimpleNamespace(rol='administrador'),
-        ))
-        reserva = {
-            **self.reserva,
-            'pagos': [{
-                'id_transaccion': 'SIM-1',
-                'monto': 32000,
-                'metodo_pago': 'simulado',
-                'estado': 'pendiente',
-            }],
-        }
-        self.reservas.find_one.return_value = reserva
-        self.reservas.update_one.return_value = SimpleNamespace(modified_count=1)
-        self.viajes.update_one.return_value = SimpleNamespace(modified_count=1)
-        get_mongo_db.return_value = self.db
-
-        respuesta = self.client.post(
-            f'/api/reservas/{self.reserva_id}/pago/rechazar/',
-        )
-
-        self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.data['estado'], 'rechazada')
-        self.assertEqual(respuesta.data['pagos'][0]['estado'], 'rechazado')
-
-    @patch('reserva_de_asientos.views.get_mongo_db')
-    def test_reembolsar_pago_solo_desde_pago_confirmado(self, get_mongo_db):
-        self.client.force_authenticate(user=SimpleNamespace(
-            pk=7,
-            is_authenticated=True,
-            perfil=SimpleNamespace(rol='administrador'),
-        ))
-        reserva = {
-            **self.reserva,
-            'estado': 'confirmada',
-            'pagos': [{
-                'id_transaccion': 'SIM-1',
-                'monto': 32000,
-                'metodo_pago': 'simulado',
-                'estado': 'confirmado',
-            }],
-        }
-        self.reservas.find_one.return_value = reserva
-        self.reservas.update_one.return_value = SimpleNamespace(modified_count=1)
-        self.viajes.update_one.return_value = SimpleNamespace(modified_count=1)
-        get_mongo_db.return_value = self.db
-
-        respuesta = self.client.post(
-            f'/api/reservas/{self.reserva_id}/pago/reembolsar/',
-        )
-
-        self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.data['estado'], 'reembolsada')
-        self.assertEqual(respuesta.data['pagos'][0]['estado'], 'reembolsado')
 
     @patch('reserva_de_asientos.views.get_mongo_db', side_effect=ValueError('MongoDB no disponible'))
     def test_error_de_mongo_devuelve_500_estandar(self, _get_mongo_db):

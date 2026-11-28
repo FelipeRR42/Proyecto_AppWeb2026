@@ -66,6 +66,51 @@ class ReservaUpdateSerializer(StrictSerializer):
         return value
 
 
+class PaymentNotificationPayloadSerializer(serializers.Serializer):
+    operation = serializers.ChoiceField(
+        choices=('payment', 'refund'),
+        required=False,
+        default='payment',
+    )
+    provider_reference = serializers.CharField(max_length=200)
+    status = serializers.ChoiceField(choices=('succeeded', 'failed'))
+
+
+class ReembolsoReadSerializer(serializers.Serializer):
+    id_reembolso = serializers.CharField(required=False, allow_null=True)
+    estado = serializers.CharField(required=False, allow_null=True)
+    monto = serializers.IntegerField(required=False, allow_null=True)
+    moneda = serializers.CharField(required=False, allow_null=True)
+    referencia_proveedor = serializers.CharField(
+        source='provider_reference',
+        required=False,
+        allow_null=True,
+    )
+    fecha_solicitud = serializers.DateTimeField(required=False, allow_null=True)
+    fecha_actualizacion = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class PagoReadSerializer(serializers.Serializer):
+    id_pago = serializers.CharField(required=False, allow_null=True)
+    proveedor = serializers.CharField(required=False, allow_null=True)
+    estado = serializers.CharField(required=False, allow_null=True)
+    monto = serializers.IntegerField(required=False, allow_null=True)
+    moneda = serializers.CharField(required=False, allow_null=True)
+    referencia_proveedor = serializers.CharField(
+        source='provider_reference',
+        required=False,
+        allow_null=True,
+    )
+    url_pago = serializers.URLField(
+        source='checkout_url',
+        required=False,
+        allow_null=True,
+    )
+    fecha_creacion = serializers.DateTimeField(required=False, allow_null=True)
+    fecha_actualizacion = serializers.DateTimeField(required=False, allow_null=True)
+    reembolso = ReembolsoReadSerializer(required=False, allow_null=True)
+
+
 class ReservaReadSerializer(serializers.Serializer):
     id_reserva = serializers.SerializerMethodField()
     id_pasajero = serializers.SerializerMethodField()
@@ -74,15 +119,15 @@ class ReservaReadSerializer(serializers.Serializer):
     estado = serializers.CharField()
     tipo_viaje = serializers.CharField()
     direccion_retorno = serializers.CharField(allow_null=True, allow_blank=True)
+    nombre_pasajero = serializers.SerializerMethodField()
+    pagos = PagoReadSerializer(many=True, required=False)
     asientos_reservados = serializers.ListField(
         child=serializers.DictField(),
         required=False,
     )
     bloqueado_hasta = serializers.DateTimeField(required=False, allow_null=True)
-    pagos = serializers.ListField(
-        child=serializers.DictField(),
-        required=False,
-    )
+    fecha_confirmacion = serializers.DateTimeField(required=False, allow_null=True)
+    fecha_cancelacion = serializers.DateTimeField(required=False, allow_null=True)
 
     def get_id_reserva(self, reserva) -> str:
         return str(reserva['_id'])
@@ -98,3 +143,7 @@ class ReservaReadSerializer(serializers.Serializer):
         if viaje is None:
             return None
         return str(viaje['id_viaje_reservado'])
+
+    def get_nombre_pasajero(self, reserva) -> str | None:
+        titular = reserva.get('pasajero_titular') or {}
+        return titular.get('nombre_completo')
