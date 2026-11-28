@@ -146,6 +146,22 @@ DATABASES = {
 MONGO_URI = config('MONGODB_URI', default=config('MONGO_URI', default=''))
 MONGO_DB_NAME = config('MONGODB_DB_NAME', default=config('MONGO_DB_NAME', default='transporte_conciertos'))
 
+# Payment provider boundary. Replace the adapter through environment configuration
+# when integrating a real provider; credentials must never be committed.
+PAYMENT_GATEWAY_CLASS = config(
+    'PAYMENT_GATEWAY_CLASS',
+    default='reserva_de_asientos.payments.MockPaymentGateway',
+)
+PAYMENT_CURRENCY = config('PAYMENT_CURRENCY', default='CLP')
+PAYMENT_REFUND_CUTOFF_HOURS = config(
+    'PAYMENT_REFUND_CUTOFF_HOURS',
+    cast=int,
+    default=4,
+)
+if PAYMENT_REFUND_CUTOFF_HOURS < 1:
+    raise ImproperlyConfigured('PAYMENT_REFUND_CUTOFF_HOURS must be greater than zero.')
+PAYMENT_WEBHOOK_SECRET = config('PAYMENT_WEBHOOK_SECRET', default='')
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
