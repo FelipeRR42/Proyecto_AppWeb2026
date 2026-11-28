@@ -267,6 +267,52 @@ class ViajeApiTests(SimpleTestCase):
 		self.assertEqual(self.collection.update_one.call_args.args[1]['$set']['titulo'], 'Concierto actualizado')
 
 	@patch('viajes.views.get_mongo_db')
+	def test_patch_no_puede_cancelar_viaje_sin_procesar_reservas(self, get_mongo_db):
+		self._autenticar()
+		self.collection.find_one.return_value = self.viaje
+		get_mongo_db.return_value = self.database
+
+		response = self.client.patch(
+			f'/api/viajes/{self.viaje_id}/',
+			{'estado': 'cancelado'},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, 409)
+		self.assertIn('endpoint de cancelación', response.data['detail'])
+		self.collection.update_one.assert_not_called()
+
+	@patch('viajes.views.cancel_trip_and_process_reservations')
+	@patch('viajes.views.get_mongo_db')
+	def test_admin_cancela_viaje_sin_requerir_motivo(
+		self,
+		get_mongo_db,
+		cancel_trip,
+	):
+		self._autenticar()
+		cancelled_trip = {**self.viaje, 'estado': 'cancelado'}
+		self.collection.find_one.return_value = cancelled_trip
+		get_mongo_db.return_value = self.database
+		cancel_trip.return_value = {
+			'reservas_pendientes_canceladas': 2,
+			'reembolsos_iniciados': 1,
+			'reembolsos_fallidos': 0,
+		}
+
+		response = self.client.post(
+			f'/api/viajes/{self.viaje_id}/cancelar/',
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data['viaje']['estado'], 'cancelado')
+		self.assertEqual(response.data['procesamiento']['reembolsos_iniciados'], 1)
+		cancel_trip.assert_called_once_with(
+			self.database,
+			self.viaje_id,
+			self.account_id,
+		)
+
+	@patch('viajes.views.get_mongo_db')
 	def test_eliminar_viaje_con_reservas_devuelve_409(self, get_mongo_db):
 		self._autenticar()
 		self.collection.find_one.return_value = self.viaje

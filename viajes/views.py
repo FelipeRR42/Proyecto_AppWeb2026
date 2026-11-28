@@ -10,6 +10,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from config.mongo import get_mongo_db
+from reserva_de_asientos.payment_services import (
+	PaymentFlowError,
+	cancel_trip_and_process_reservations,
+)
 from reserva_de_asientos.services import liberar_bloqueos_vencidos
 from usuarios.permissions import IsAppAdministrator
 from .serializers import ViajeQuerySerializer, ViajeReadSerializer, ViajeWriteSerializer
@@ -215,6 +219,55 @@ class ViajeListCreateView(PublicReadAPIView):
 			return _error_servidor()
 
 
+class ViajeCancelView(APIView):
+	permission_classes = [IsAppAdministrator]
+
+	@extend_schema(
+		operation_id='viajes_cancelar',
+		summary='Cancelar un viaje y procesar sus reservas y reembolsos',
+		request=None,
+		responses={
+			200: OpenApiResponse(
+				description='Viaje cancelado; se informa el resultado del procesamiento de reservas.',
+			),
+			400: ERROR_400,
+			404: ERROR_404,
+			500: ERROR_500,
+		},
+	)
+	def post(self, request, viaje_id):
+		if not ObjectId.is_valid(viaje_id):
+			return Response(
+				{'detail': 'Identificador inválido.'},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+		object_id = ObjectId(viaje_id)
+		try:
+			db = get_mongo_db()
+			result = cancel_trip_and_process_reservations(
+				db,
+				object_id,
+				request.user.pk,
+			)
+			viaje = db.viajes.find_one({'_id': object_id})
+			if viaje is None:
+				return Response(
+					{'detail': 'Viaje no encontrado.'},
+					status=status.HTTP_404_NOT_FOUND,
+				)
+			return Response({
+				'viaje': ViajeReadSerializer(viaje).data,
+				'procesamiento': result,
+			})
+		except PaymentFlowError as error:
+			return Response(
+				{'detail': error.detail},
+				status=error.status_code,
+			)
+		except PyMongoError:
+			return _error_servidor()
+
+
 class ViajeDetailView(PublicReadAPIView):
 	@extend_schema(
 		operation_id='viajes_obtener',
@@ -262,6 +315,11 @@ class ViajeDetailView(PublicReadAPIView):
 			viaje_actual = collection.find_one({'_id': object_id})
 			if viaje_actual is None:
 				return Response({'detail': 'Viaje no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
+			if viaje_actual.get('estado') == 'cancelado':
+				return Response(
+					{'detail': 'Un viaje cancelado no se puede reactivar ni modificar.'},
+					status=status.HTTP_409_CONFLICT,
+				)
 			vehiculo_actual = get_mongo_db().vehiculos.find_one({'_id': viaje_actual['patente_vehiculo']})
 			if vehiculo_actual is None:
 				return Response({'detail': 'Vehículo asociado no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
@@ -284,6 +342,11 @@ class ViajeDetailView(PublicReadAPIView):
 					'patente_vehiculo': vehiculo_actual['patente'],
 				}
 				payload.update(request.data)
+			if payload.get('estado') == 'cancelado':
+				return Response(
+					{'detail': 'Usa el endpoint de cancelación para procesar las reservas y reembolsos.'},
+					status=status.HTTP_409_CONFLICT,
+				)
 			serializer = ViajeWriteSerializer(data=payload)
 			if not serializer.is_valid():
 				return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
