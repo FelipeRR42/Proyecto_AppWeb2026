@@ -120,6 +120,26 @@ class Command(BaseCommand):
             )
             fecha_evento = now + timedelta(days=dias)
             region_destino = 'Valparaíso' if destino == 'Viña del Mar' else 'Metropolitana'
+            fixture_reservations = []
+            for numero, pasajero in enumerate(
+                pasajeros[indice:indice + 3],
+                start=1,
+            ):
+                pasajero_id = str(pasajero.cuenta_id)
+                reserva_query = {
+                    'pasajero_titular.id_pasajero': pasajero_id,
+                    'viaje_reservado.id_viaje_reservado': viaje_id,
+                    'tipo_viaje': 'ida_vuelta',
+                }
+                existente_reserva = db.reservas.find_one(reserva_query)
+                reserva_id = (
+                    existente_reserva['_id']
+                    if existente_reserva
+                    else self.object_id_for(f'reserva:{pasajero_id}:{viaje_id}')
+                )
+                fixture_reservations.append(
+                    (numero, pasajero, pasajero_id, reserva_id),
+                )
             documento = {
                 '_id': viaje_id,
                 'titulo': titulo,
@@ -144,31 +164,25 @@ class Command(BaseCommand):
                         'num_asiento': numero,
                         'estado': 'ocupado' if numero <= 3 else 'disponible',
                         'bloqueado_hasta': None,
+                        **({
+                            'reserva_id': fixture_reservations[numero - 1][3],
+                        } if numero <= len(fixture_reservations) else {}),
                     }
                     for numero in range(1, vehiculos[patente][1] + 1)
                 ],
             }
             db.viajes.replace_one({'_id': viaje_id}, documento, upsert=True)
 
-            for numero, pasajero in enumerate(pasajeros[indice:indice + 3], start=1):
-                pasajero_id = str(pasajero.cuenta_id)
-                reserva_query = {
-                    'pasajero_titular.id_pasajero': pasajero_id,
-                    'viaje_reservado.id_viaje_reservado': viaje_id,
-                    'tipo_viaje': 'ida_vuelta',
-                }
-                existente = db.reservas.find_one(reserva_query)
-                reserva_id = (
-                    existente['_id']
-                    if existente
-                    else self.object_id_for(f'reserva:{pasajero_id}:{viaje_id}')
-                )
+            for numero, pasajero, pasajero_id, reserva_id in fixture_reservations:
+                pago_id = f'fixture-pago-{viaje_id}-{numero:02d}'
+                monto = 32000 + indice * 3000
                 db.reservas.replace_one(
                     {'_id': reserva_id},
                     {
                         '_id': reserva_id,
                         'fecha_reserva': now,
                         'estado': 'confirmada',
+                        'fecha_confirmacion': now,
                         'tipo_viaje': 'ida_vuelta',
                         'direccion_retorno': pasajero.direccion_retorno,
                         'pasajero_titular': {
@@ -177,12 +191,17 @@ class Command(BaseCommand):
                         },
                         'viaje_reservado': {'id_viaje_reservado': viaje_id},
                         'asientos_reservados': [{'num_asiento': numero}],
+                        'pago_id': pago_id,
                         'pagos': [{
-                            'id_transaccion': f'TEST-TRX-{viaje_id}-{numero:02d}',
-                            'monto': 32000 + indice * 3000,
-                            'metodo_pago': 'transferencia',
-                            'estado': 'confirmado',
-                            'fecha_pago': now,
+                            'id_pago': pago_id,
+                            'idempotency_key': f'fixture-idempotency-{reserva_id}',
+                            'proveedor': 'pasarela',
+                            'estado': 'completado',
+                            'monto': monto,
+                            'moneda': 'CLP',
+                            'provider_reference': f'fixture-ref-{viaje_id}-{numero:02d}',
+                            'fecha_creacion': now,
+                            'fecha_actualizacion': now,
                         }],
                     },
                     upsert=True,

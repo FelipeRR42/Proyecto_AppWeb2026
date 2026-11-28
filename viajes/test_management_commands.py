@@ -32,6 +32,16 @@ class PoblarDatosPruebaTests(TestCase):
         self.assertEqual(db.reservas.replace_one.call_count, 12)
         self.assertEqual(db.notificaciones.replace_one.call_count, 4)
         self.assertFalse(hasattr(db, 'usuarios'))
+        trip = db.viajes.replace_one.call_args_list[0].args[1]
+        reservation = db.reservas.replace_one.call_args_list[0].args[1]
+        payment = reservation['pagos'][0]
+        self.assertEqual(
+            trip['asientos'][0]['reserva_id'],
+            reservation['_id'],
+        )
+        self.assertEqual(reservation['pago_id'], payment['id_pago'])
+        self.assertEqual(payment['monto'], trip['precio_ida_y_vuelta'])
+        self.assertEqual(payment['estado'], 'completado')
         notification = db.notificaciones.replace_one.call_args.args[1]
         self.assertTrue(all(
             isinstance(recipient['id_pasajero'], str)
