@@ -1,4 +1,4 @@
-import { BusFront, LogOut } from 'lucide-react'
+import { Bell, BusFront, LogOut, UserRound } from 'lucide-react'
 import BackButton from './BackButton'
 import { logoutSession } from '../services/auth'
 import { useSessionUser } from '../hooks/useSessionUser'
@@ -37,6 +37,22 @@ export default function SiteHeader() {
               <strong>{user.nombre_completo || 'Sesión iniciada'}</strong>
               <span>{user.role === 'administrador' ? 'Administrador' : 'Pasajero'}</span>
             </div>
+            {user.role === 'pasajero' && (
+              <>
+                <a className="account-button account-nav-link" href="/perfil" aria-label="Mi perfil">
+                  <UserRound size={14} aria-hidden="true" />
+                  <span>Perfil</span>
+                </a>
+                <a
+                  className="account-button account-nav-link"
+                  href="/notificaciones"
+                  aria-label="Mis notificaciones"
+                >
+                  <Bell size={14} aria-hidden="true" />
+                  <span>Avisos</span>
+                </a>
+              </>
+            )}
             <button
               className="account-button account-logout"
               type="button"

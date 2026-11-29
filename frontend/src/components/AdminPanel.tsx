@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   ArrowRight,
+  Bell,
   BusFront,
   CalendarDays,
   Check,
@@ -26,11 +27,12 @@ import {
   type AdminReservation,
   type AdminVehicle,
 } from '../services/admin'
+import AdminNotifications from './AdminNotifications'
 import { logoutSession } from '../services/auth'
 import { useSessionUser } from '../hooks/useSessionUser'
 import type { Trip, TripSeat } from '../types/trip'
 
-type AdminView = 'dashboard' | 'trips' | 'publish' | 'monitor'
+type AdminView = 'dashboard' | 'trips' | 'publish' | 'monitor' | 'notifications'
 
 const cities = [
   'Santiago',
@@ -866,6 +868,7 @@ export default function AdminPanel() {
           <button className={view === 'trips' ? 'is-active' : ''} onClick={() => goTo('trips')}><BusFront size={15} aria-hidden="true" /> Viajes</button>
           <button className={`admin-nav-publish ${view === 'publish' ? 'is-active' : ''}`} onClick={() => goTo('publish')}><Plus size={15} aria-hidden="true" /> Publicar</button>
           <button className={view === 'monitor' ? 'is-active' : ''} onClick={() => goTo('monitor')}><Activity size={15} aria-hidden="true" /> Monitor</button>
+          <button className={view === 'notifications' ? 'is-active' : ''} onClick={() => goTo('notifications')}><Bell size={15} aria-hidden="true" /> Avisos</button>
         </nav>
         <button className="admin-exit-button" onClick={() => void logout()}><ArrowLeft size={15} aria-hidden="true" /> Salir</button>
       </header>
@@ -881,6 +884,9 @@ export default function AdminPanel() {
             {view === 'trips' && <TripsView data={data} onMonitor={(id) => { setSelectedTripId(id); goTo('monitor') }} onPublish={() => goTo('publish')} />}
             {view === 'publish' && <PublishTrip vehicles={data.vehicles} onCancel={() => goTo('trips')} onPublished={() => { void refresh(); goTo('trips') }} />}
             {view === 'monitor' && <Monitor data={data} selectedTripId={selectedTripId} onSelectTrip={setSelectedTripId} />}
+            {view === 'notifications' && (
+              <AdminNotifications trips={data.trips} users={data.users} />
+            )}
           </>
         ) : null}
       </main>
