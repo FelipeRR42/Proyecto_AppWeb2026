@@ -21,6 +21,29 @@ export type ReservationDetails = Reservation & {
   asientos_reservados: { num_asiento: number }[]
 }
 
+export type PassengerReservationHistoryItem = {
+  id_reserva: string
+  id_viaje: string | null
+  fecha_reserva: string
+  fecha_pago: string | null
+  estado: string
+  tipo_viaje: 'ida' | 'ida_vuelta'
+  asientos_reservados: { num_asiento: number }[]
+  monto_pagado: number | null
+  costo_estimado: number | null
+  viaje: {
+    id_viaje: string
+    titulo: string
+    artista: string
+    recinto: string
+    origen: string
+    destino: string
+    fecha_evento: string | null
+    fecha_salida: string | null
+    fecha_retorno: string | null
+  } | null
+}
+
 export type WebpayPayment = {
   token: string
   url: string
@@ -74,6 +97,68 @@ async function getErrorMessage(response: Response): Promise<string> {
   }
 
   return `No se pudo completar la solicitud (HTTP ${response.status}).`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isNullableDate(value: unknown): value is string | null | undefined {
+  return value === null || value === undefined ||
+    (typeof value === 'string' && !Number.isNaN(Date.parse(value)))
+}
+
+function isPassengerReservationHistoryItem(
+  value: unknown,
+): value is PassengerReservationHistoryItem {
+  if (
+    !isRecord(value) ||
+    typeof value.id_reserva !== 'string' ||
+    (typeof value.id_viaje !== 'string' && value.id_viaje !== null) ||
+    typeof value.fecha_reserva !== 'string' ||
+    Number.isNaN(Date.parse(value.fecha_reserva)) ||
+    (typeof value.fecha_pago !== 'string' &&
+      value.fecha_pago !== null &&
+      value.fecha_pago !== undefined) ||
+    typeof value.estado !== 'string' ||
+    (value.tipo_viaje !== 'ida' && value.tipo_viaje !== 'ida_vuelta') ||
+    !Array.isArray(value.asientos_reservados) ||
+    !value.asientos_reservados.every(
+      (seat) => isRecord(seat) && typeof seat.num_asiento === 'number',
+    ) ||
+    (typeof value.monto_pagado !== 'number' && value.monto_pagado !== null) ||
+    (typeof value.costo_estimado !== 'number' && value.costo_estimado !== null)
+  ) {
+    return false
+  }
+  if (value.viaje === null) return true
+  return isRecord(value.viaje) &&
+    typeof value.viaje.id_viaje === 'string' &&
+    typeof value.viaje.titulo === 'string' &&
+    typeof value.viaje.artista === 'string' &&
+    typeof value.viaje.recinto === 'string' &&
+    typeof value.viaje.origen === 'string' &&
+    typeof value.viaje.destino === 'string' &&
+    isNullableDate(value.viaje.fecha_evento) &&
+    isNullableDate(value.viaje.fecha_salida) &&
+    isNullableDate(value.viaje.fecha_retorno)
+}
+
+export async function getPassengerReservationHistory(): Promise<
+  PassengerReservationHistoryItem[]
+> {
+  const response = await authenticatedFetch('/reservas/historial/', {
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+  const data: unknown = await response.json()
+  if (
+    !Array.isArray(data) ||
+    !data.every(isPassengerReservationHistoryItem)
+  ) {
+    throw new Error('Respuesta de historial inesperada.')
+  }
+  return data
 }
 
 async function postJson(path: string, payload: unknown): Promise<unknown> {

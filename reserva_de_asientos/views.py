@@ -12,6 +12,7 @@ from config.mongo import get_mongo_db
 from usuarios.models import Usuario
 from usuarios.permissions import IsPassengerOrAdministrator, is_app_administrator
 from .serializers import (
+    ReservaHistorialReadSerializer,
     ReservaReadSerializer,
     ReservaUpdateSerializer,
     ReservaWriteSerializer,
@@ -85,6 +86,75 @@ def _crear_documento(
         'bloqueado_hasta': bloqueado_hasta,
         'pagos': [],
     }
+
+
+class ReservaHistorialView(APIView):
+    permission_classes = [IsPassengerOrAdministrator]
+
+    @extend_schema(
+        operation_id='reservas_historial_pasajero',
+        summary='Listar historial de reservas del pasajero autenticado',
+        responses={
+            200: ReservaHistorialReadSerializer(many=True),
+            403: OpenApiResponse(description='El historial está disponible solo para pasajeros.'),
+            500: ERROR_500,
+        },
+    )
+    def get(self, request):
+        if is_app_administrator(request.user):
+            return Response(
+                {'detail': 'El historial está disponible solo para pasajeros.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            db = get_mongo_db()
+            liberar_bloqueos_vencidos(db)
+            reservas = list(db.reservas.find({
+                'pasajero_titular.id_pasajero': str(request.user.pk),
+            }))
+
+            def reservation_timestamp(reserva):
+                fecha = reserva.get('fecha_reserva')
+                if not isinstance(fecha, datetime):
+                    return 0
+                if fecha.tzinfo is None:
+                    fecha = fecha.replace(tzinfo=timezone.utc)
+                return fecha.timestamp()
+
+            reservas.sort(
+                key=reservation_timestamp,
+                reverse=True,
+            )
+
+            viaje_ids = set()
+            for reserva in reservas:
+                raw_id = reserva.get('viaje_reservado', {}).get(
+                    'id_viaje_reservado',
+                )
+                if isinstance(raw_id, ObjectId):
+                    viaje_ids.add(raw_id)
+                elif ObjectId.is_valid(str(raw_id)):
+                    viaje_ids.add(ObjectId(str(raw_id)))
+
+            viajes = {}
+            if viaje_ids:
+                viajes = {
+                    str(viaje['_id']): viaje
+                    for viaje in db.viajes.find({'_id': {'$in': list(viaje_ids)}})
+                }
+
+            data = ReservaHistorialReadSerializer(
+                reservas,
+                many=True,
+                context={'viajes': viajes},
+            ).data
+            return Response(data)
+        except PyMongoError:
+            logger.exception('Error al listar el historial de reservas en MongoDB.')
+            return _error_servidor()
+        except Exception:
+            logger.exception('Error inesperado al listar el historial de reservas.')
+            return _error_servidor()
 
 
 class ReservaListCreateView(APIView):
