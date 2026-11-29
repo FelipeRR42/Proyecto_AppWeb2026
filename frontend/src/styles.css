@@ -3487,6 +3487,288 @@ body {
   }
 }
 
+.account-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.notification-count-badge,
+.notification-count-error {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 4px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notification-count-badge { background: #dc2626; }
+.notification-count-error { background: #d97706; font-size: 9px; }
+
+.account-page {
+  width: min(760px, calc(100% - 40px));
+  min-height: calc(100vh - 118px);
+  margin: 0 auto;
+  padding: 54px 0 76px;
+}
+
+.account-page-heading {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 27px;
+}
+
+.account-page-heading .section-kicker { margin: 0 0 5px; }
+.account-page-heading .page-title { margin: 0; }
+.account-page-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #dbeafe;
+  border-radius: 14px;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.account-page-intro {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.account-form {
+  display: grid;
+  gap: 22px;
+  padding: 25px;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 3px 14px rgb(15 23 42 / 4%);
+}
+
+.account-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+}
+
+.account-form label {
+  display: grid;
+  gap: 7px;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.account-form input,
+.admin-notification-form input,
+.admin-notification-form select,
+.admin-notification-form textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid #dfe4eb;
+  border-radius: 8px;
+  outline: 0;
+  background: #fff;
+  color: #1f2937;
+  font-size: 13px;
+}
+
+.account-form input:focus,
+.admin-notification-form input:focus,
+.admin-notification-form select:focus,
+.admin-notification-form textarea:focus {
+  border-color: #93b4fb;
+  box-shadow: 0 0 0 3px rgb(59 130 246 / 10%);
+}
+
+.account-password-section {
+  display: grid;
+  gap: 10px;
+  padding-top: 21px;
+  border-top: 1px solid #eef0f3;
+}
+
+.account-password-section h2 {
+  margin: 0;
+  color: #263246;
+  font-size: 14px;
+}
+
+.account-password-section h2 span {
+  color: #8490a1;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.account-password-section > p {
+  margin: -5px 0 5px;
+  color: #718096;
+  font-size: 11px;
+}
+
+.account-form-message {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.account-form-message.is-error {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.account-form-message.is-success {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.account-save-button,
+.notification-refresh,
+.notification-read-button {
+  display: inline-flex;
+  min-height: 39px;
+  width: fit-content;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid #1d4ed8;
+  border-radius: 8px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.account-save-button:disabled,
+.notification-refresh:disabled,
+.notification-read-button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.account-page-status {
+  padding: 20px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.notifications-page { width: min(850px, calc(100% - 40px)); }
+.notifications-page .account-page-heading { align-items: center; }
+.notifications-page .account-page-heading > div { flex: 1; }
+.notification-refresh {
+  min-height: 35px;
+  border-color: #d8dee8;
+  background: #fff;
+  color: #475569;
+}
+
+.notification-list { display: grid; gap: 12px; }
+.notification-card {
+  padding: 20px 21px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.notification-card.is-unread {
+  border-color: #bfdbfe;
+  background: #fcfdff;
+}
+
+.notification-card-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.notification-unread-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.is-unread .notification-unread-dot { background: #2563eb; }
+.notification-card-heading > div { flex: 1; }
+.notification-card-heading h2 { margin: 0; color: #1f2937; font-size: 14px; }
+.notification-card-heading p { margin: 4px 0 0; color: #8490a1; font-size: 10px; }
+.notification-new-label { color: #1d4ed8; font-size: 10px; font-weight: 700; }
+.notification-body { margin: 15px 0; color: #4b5563; font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
+.notification-read-button { min-height: 32px; border-color: #dbeafe; background: #eff6ff; color: #1d4ed8; font-size: 11px; }
+.notification-empty { display: grid; justify-items: center; padding: 55px 20px; border: 1px dashed #d8dee8; border-radius: 12px; background: #fff; color: #94a3b8; text-align: center; }
+.notification-empty h2 { margin: 12px 0 4px; color: #334155; font-size: 15px; }
+.notification-empty p { max-width: 360px; margin: 0; font-size: 12px; line-height: 1.55; }
+
+.admin-notification-layout {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: 17px;
+}
+
+.admin-notification-form,
+.admin-notification-history { display: grid; gap: 15px; padding: 21px; }
+.admin-notification-form .admin-card-heading,
+.admin-notification-history .admin-card-heading { margin-bottom: 0; }
+.admin-card-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; background: #eff6ff; color: #1d4ed8; }
+.admin-notification-form label { display: grid; gap: 7px; color: #374151; font-size: 11px; font-weight: 650; }
+.admin-notification-form textarea { min-height: 105px; resize: vertical; }
+.admin-notification-hint { margin: -5px 0 0; color: #8490a1; font-size: 10px; line-height: 1.5; }
+.admin-primary-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; font-size: 11px; font-weight: 700; }
+.admin-primary-button:disabled { cursor: wait; opacity: .65; }
+.admin-notification-list { display: grid; max-height: 650px; overflow-y: auto; }
+.admin-notification-item { padding: 14px 0; border-top: 1px solid #eef0f3; }
+.admin-notification-item-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.admin-notification-item-heading strong { color: #273244; font-size: 12px; }
+.admin-notification-item-heading span { flex: 0 0 auto; color: #8490a1; font-size: 9px; }
+.admin-notification-item > p { margin: 7px 0; color: #596579; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+.admin-notification-item > small { color: #1d4ed8; font-size: 9px; font-weight: 650; }
+
+@media (max-width: 680px) {
+  .account-page { width: calc(100% - 28px); padding: 34px 0 55px; }
+  .account-form { gap: 18px; padding: 18px 15px; }
+  .account-form-grid { grid-template-columns: 1fr; gap: 14px; }
+  .account-page-heading { gap: 11px; }
+  .account-page-icon { width: 41px; height: 41px; }
+  .account-page-intro { font-size: 11px; line-height: 1.5; }
+  .notifications-page .account-page-heading { flex-wrap: wrap; }
+  .notification-refresh { margin-left: 52px; }
+  .notification-card { padding: 16px; }
+  .notification-body { font-size: 12px; }
+  .admin-notification-layout { grid-template-columns: 1fr; }
+  .admin-notification-form,
+  .admin-notification-history { padding: 16px; }
+  .account-profile { display: none; }
+  .account-nav-link > span:not(.notification-count-badge):not(.notification-count-error) {
+    display: none;
+  }
+  .account-nav-link { width: 34px; min-width: 34px; padding: 0; }
+}
+
 @media (min-width: 1024px) {
   body {
     zoom: 1.25;

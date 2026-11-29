@@ -67,3 +67,35 @@ class AdministradorWriteSerializer(PerfilUsuarioWriteSerializer):
 class LoginWriteSerializer(serializers.Serializer):
     correo_electronico = serializers.EmailField()
     contrasenia = serializers.CharField(write_only=True, trim_whitespace=False)
+
+
+class PerfilPasajeroUpdateSerializer(serializers.Serializer):
+    nombre_completo = serializers.CharField(max_length=200, required=False)
+    correo_electronico = serializers.EmailField(max_length=254, required=False)
+    telefono = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    direccion_retorno_predeterminada = serializers.CharField(
+        max_length=200,
+        required=False,
+        allow_blank=True,
+    )
+    contrasenia_actual = serializers.CharField(
+        write_only=True,
+        required=False,
+        trim_whitespace=False,
+    )
+    contrasenia_nueva = serializers.CharField(
+        write_only=True,
+        required=False,
+        min_length=8,
+        max_length=128,
+        trim_whitespace=False,
+    )
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError('Debes indicar al menos un dato para actualizar.')
+        if ('contrasenia_actual' in attrs) != ('contrasenia_nueva' in attrs):
+            raise serializers.ValidationError({
+                'contrasenia_nueva': 'Ingresa la contraseña actual y la nueva contraseña.',
+            })
+        return attrs

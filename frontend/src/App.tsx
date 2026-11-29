@@ -4,6 +4,8 @@ import HeroSection from './components/HeroSection'
 import HomeTripsSection from './components/HomeTripsSection'
 import HowItWorks from './components/HowItWorks'
 import LoginPage from './components/LoginPage'
+import PassengerNotificationsPage from './components/PassengerNotificationsPage'
+import PassengerProfilePage from './components/PassengerProfilePage'
 import RegisterPage from './components/RegisterPage'
 import ReservationView from './components/ReservationView'
 import SiteHeader from './components/SiteHeader'
@@ -142,6 +144,8 @@ export default function App() {
       </AdminRoute>
     )
   }
+  if (pathname === '/perfil') return <PassengerProfilePage />
+  if (pathname === '/notificaciones') return <PassengerNotificationsPage />
 
   return (
     <>
