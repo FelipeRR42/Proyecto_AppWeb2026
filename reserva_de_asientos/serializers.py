@@ -94,3 +94,81 @@ class ReservaReadSerializer(serializers.Serializer):
         if reserva.get('estado') != 'confirmada':
             return None
         return (reserva.get('pago_webpay') or {}).get('fecha_confirmacion')
+
+
+class ViajeHistorialReadSerializer(serializers.Serializer):
+    id_viaje = serializers.SerializerMethodField()
+    titulo = serializers.CharField(required=False, allow_blank=True, default='Viaje')
+    artista = serializers.CharField(required=False, allow_blank=True, default='')
+    recinto = serializers.CharField(required=False, allow_blank=True, default='')
+    origen = serializers.CharField(required=False, allow_blank=True, default='')
+    destino = serializers.CharField(required=False, allow_blank=True, default='')
+    fecha_evento = serializers.DateTimeField(required=False, allow_null=True)
+    fecha_salida = serializers.DateTimeField(required=False, allow_null=True)
+    fecha_retorno = serializers.DateTimeField(required=False, allow_null=True)
+
+    def get_id_viaje(self, viaje) -> str:
+        return str(viaje['_id'])
+
+
+class ReservaHistorialReadSerializer(ReservaReadSerializer):
+    viaje = serializers.SerializerMethodField()
+    costo_estimado = serializers.SerializerMethodField()
+
+    def get_viaje(self, reserva):
+        id_viaje = self.get_id_viaje(reserva)
+        if id_viaje is None:
+            return None
+        viaje = self.context.get('viajes', {}).get(id_viaje)
+        if viaje is None:
+            return None
+        return ViajeHistorialReadSerializer(viaje).data
+
+    def get_monto_pagado(self, reserva) -> int | None:
+        monto_pagado = super().get_monto_pagado(reserva)
+        if monto_pagado is not None:
+            return monto_pagado
+        if reserva.get('estado') != 'confirmada':
+            return None
+        pagos = reserva.get('pagos', [])
+        montos = [
+            pago.get('monto')
+            for pago in pagos
+            if isinstance(pago, dict)
+            and pago.get('estado') in ('completado', 'confirmado', 'aprobado')
+            and isinstance(pago.get('monto'), int)
+        ]
+        return sum(montos) if montos else None
+
+    def get_fecha_pago(self, reserva):
+        fecha_pago = super().get_fecha_pago(reserva)
+        if fecha_pago is not None:
+            return fecha_pago
+        if reserva.get('estado') != 'confirmada':
+            return None
+        pagos = reserva.get('pagos', [])
+        for pago in reversed(pagos):
+            if (
+                isinstance(pago, dict)
+                and pago.get('estado') in ('completado', 'confirmado', 'aprobado')
+            ):
+                return pago.get('fecha_pago')
+        return None
+
+    def get_costo_estimado(self, reserva) -> int | None:
+        if reserva.get('estado') != 'pendiente':
+            return None
+        id_viaje = self.get_id_viaje(reserva)
+        viaje = self.context.get('viajes', {}).get(id_viaje)
+        if viaje is None:
+            return None
+        price_field = (
+            'precio_ida_y_vuelta'
+            if reserva.get('tipo_viaje') == 'ida_vuelta'
+            else 'precio_ida'
+        )
+        unit_price = viaje.get(price_field)
+        seat_count = len(reserva.get('asientos_reservados', []))
+        if not isinstance(unit_price, int) or seat_count < 1:
+            return None
+        return unit_price * seat_count

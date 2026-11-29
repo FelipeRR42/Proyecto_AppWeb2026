@@ -95,6 +95,79 @@ class ReservaApiTests(SimpleTestCase):
         })
 
     @patch('reserva_de_asientos.views.get_mongo_db')
+    def test_historial_devuelve_detalles_del_viaje_y_pago_confirmado(
+        self,
+        get_mongo_db,
+    ):
+        fecha_salida = datetime(2026, 12, 10, 15, tzinfo=timezone.utc)
+        fecha_evento = datetime(2026, 12, 10, 20, tzinfo=timezone.utc)
+        reserva = {
+            **self.reserva,
+            'estado': 'confirmada',
+            'pago_webpay': {
+                'amount': 18000,
+                'fecha_confirmacion': fecha_evento,
+            },
+        }
+        self.reservas.find.return_value = [reserva]
+        self.viajes.find.return_value = [{
+            **self.viaje,
+            'titulo': 'Concierto de prueba',
+            'artista': 'Artista de prueba',
+            'recinto': 'Estadio de prueba',
+            'fecha_salida': fecha_salida,
+            'fecha_evento': fecha_evento,
+            'fecha_retorno': datetime(2026, 12, 11, 1, tzinfo=timezone.utc),
+        }]
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.get('/api/reservas/historial/')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(len(respuesta.data), 1)
+        item = respuesta.data[0]
+        self.assertEqual(item['id_reserva'], str(self.reserva_id))
+        self.assertEqual(item['fecha_reserva'], '2026-11-02T00:00:00Z')
+        self.assertEqual(item['monto_pagado'], 18000)
+        self.assertEqual(item['costo_estimado'], None)
+        self.assertEqual(item['viaje']['titulo'], 'Concierto de prueba')
+        self.assertEqual(item['viaje']['artista'], 'Artista de prueba')
+        self.assertEqual(item['viaje']['fecha_salida'], '2026-12-10T15:00:00Z')
+        self.reservas.find.assert_called_once_with({
+            'pasajero_titular.id_pasajero': str(self.account_id),
+        })
+        self.viajes.find.assert_called_once_with({
+            '_id': {'$in': [self.viaje_id]},
+        })
+
+    @patch('reserva_de_asientos.views.get_mongo_db')
+    def test_historial_calcula_costo_estimado_de_reserva_pendiente(
+        self,
+        get_mongo_db,
+    ):
+        reserva = {
+            **self.reserva,
+            'tipo_viaje': 'ida_vuelta',
+            'asientos_reservados': [
+                {'num_asiento': 1},
+                {'num_asiento': 2},
+            ],
+        }
+        self.reservas.find.return_value = [reserva]
+        self.viajes.find.return_value = [{
+            **self.viaje,
+            'precio_ida': 12000,
+            'precio_ida_y_vuelta': 20000,
+        }]
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.get('/api/reservas/historial/')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data[0]['costo_estimado'], 40000)
+        self.assertIsNone(respuesta.data[0]['monto_pagado'])
+
+    @patch('reserva_de_asientos.views.get_mongo_db')
     def test_pasajero_no_puede_consultar_reserva_de_otra_cuenta(self, get_mongo_db):
         self.reservas.find_one.return_value = {
             **self.reserva,
