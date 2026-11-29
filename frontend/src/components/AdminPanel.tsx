@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Check,
   CircleDollarSign,
+  CircleX,
   Clock3,
   ImagePlus,
   LayoutDashboard,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import {
   createAdministrator,
+  cancelTrip,
   createTrip,
   getAdminData,
   type AdminAccount,
@@ -143,10 +145,14 @@ function TripTable({
   trips,
   reservations,
   onMonitor,
+  onCancelTrip,
+  cancellingTripId,
 }: {
   trips: Trip[]
   reservations: AdminReservation[]
   onMonitor: (tripId: string) => void
+  onCancelTrip?: (trip: Trip) => void
+  cancellingTripId?: string | null
 }) {
   if (!trips.length) {
     return <div className="admin-empty">Todavía no hay próximos viajes publicados.</div>
@@ -199,6 +205,18 @@ function TripTable({
                   <button className="admin-text-button" onClick={() => onMonitor(trip.id)}>
                     Monitor <ArrowRight size={14} aria-hidden="true" />
                   </button>
+                  {onCancelTrip && (
+                    <button
+                      className="admin-text-button admin-cancel-trip-button"
+                      type="button"
+                      disabled={cancellingTripId === trip.id}
+                      aria-label={`Cancelar viaje ${trip.titulo}`}
+                      onClick={() => onCancelTrip(trip)}
+                    >
+                      <CircleX size={14} aria-hidden="true" />
+                      {cancellingTripId === trip.id ? 'Cancelando…' : 'Cancelar'}
+                    </button>
+                  )}
                 </td>
               </tr>
             )
@@ -384,12 +402,38 @@ function TripsView({
   data,
   onMonitor,
   onPublish,
+  onRefresh,
 }: {
   data: AdminData
   onMonitor: (tripId: string) => void
   onPublish: () => void
+  onRefresh: () => Promise<void>
 }) {
   const upcoming = sortUpcoming(data.trips)
+  const [cancellingTripId, setCancellingTripId] = useState<string | null>(null)
+  const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  async function handleCancelTrip(trip: Trip) {
+    const confirmed = window.confirm(
+      `¿Cancelar "${trip.titulo}"? Se avisará a quienes compraron y se registrará un reembolso simulado en un plazo de hasta 15 días. No se realizará una devolución real en Transbank.`,
+    )
+    if (!confirmed) return
+
+    setCancellingTripId(trip.id)
+    setActionMessage(null)
+    setActionError(null)
+    try {
+      await cancelTrip(trip.id)
+      await onRefresh()
+      setActionMessage('Viaje cancelado. Se notificó a sus pasajeros con compras confirmadas.')
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'No se pudo cancelar el viaje.')
+    } finally {
+      setCancellingTripId(null)
+    }
+  }
+
   return (
     <>
       <div className="admin-page-heading">
@@ -406,7 +450,15 @@ function TripsView({
         <div className="admin-card-heading">
           <div><h2>Próximos viajes</h2><p className="admin-card-subtitle">{upcoming.length} viajes programados</p></div>
         </div>
-        <TripTable trips={upcoming} reservations={data.reservations} onMonitor={onMonitor} />
+        {actionMessage && <p className="admin-form-message is-success" role="status">{actionMessage}</p>}
+        {actionError && <p className="admin-form-message is-error" role="alert">{actionError}</p>}
+        <TripTable
+          trips={upcoming}
+          reservations={data.reservations}
+          onMonitor={onMonitor}
+          onCancelTrip={(trip) => void handleCancelTrip(trip)}
+          cancellingTripId={cancellingTripId}
+        />
       </section>
     </>
   )
@@ -491,6 +543,7 @@ function PublishTrip({ vehicles, onCancel, onPublished }: {
   onPublished: () => void
 }) {
   const [title, setTitle] = useState('')
+  const [artist, setArtist] = useState('')
   const [venue, setVenue] = useState('')
   const [destination, setDestination] = useState('')
   const [price, setPrice] = useState('')
@@ -527,7 +580,7 @@ function PublishTrip({ vehicles, onCancel, onPublished }: {
 
       const data = new FormData()
       data.set('titulo', title.trim())
-      data.set('artista', title.trim())
+      data.set('artista', artist.trim())
       data.set('recinto', venue.trim())
       data.set('descripcion', description.trim())
       data.set('origen', origin.trim())
@@ -570,8 +623,12 @@ function PublishTrip({ vehicles, onCancel, onPublished }: {
           </div>
           <div className="admin-form-grid">
             <label className="admin-field-full">
-              <span>Título del concierto / artista <b>*</b></span>
-              <input required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ej. Los Bunkers" />
+              <span>Título del concierto <b>*</b></span>
+              <input required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ej. Gira acústica 2026" />
+            </label>
+            <label className="admin-field-full">
+              <span>Artista <b>*</b></span>
+              <input required maxLength={100} value={artist} onChange={(event) => setArtist(event.target.value)} placeholder="Ej. Los Bunkers" />
             </label>
             <label className="admin-field-full">
               <span>Recinto <b>*</b></span>
@@ -881,7 +938,7 @@ export default function AdminPanel() {
         ) : data ? (
           <>
             {view === 'dashboard' && <Dashboard data={data} onPublish={() => goTo('publish')} onTrips={() => goTo('trips')} onMonitor={(id) => { setSelectedTripId(id); goTo('monitor') }} onRefresh={() => void refresh()} />}
-            {view === 'trips' && <TripsView data={data} onMonitor={(id) => { setSelectedTripId(id); goTo('monitor') }} onPublish={() => goTo('publish')} />}
+            {view === 'trips' && <TripsView data={data} onMonitor={(id) => { setSelectedTripId(id); goTo('monitor') }} onPublish={() => goTo('publish')} onRefresh={() => refresh()} />}
             {view === 'publish' && <PublishTrip vehicles={data.vehicles} onCancel={() => goTo('trips')} onPublished={() => { void refresh(); goTo('trips') }} />}
             {view === 'monitor' && <Monitor data={data} selectedTripId={selectedTripId} onSelectTrip={setSelectedTripId} />}
             {view === 'notifications' && (

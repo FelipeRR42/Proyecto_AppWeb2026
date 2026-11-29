@@ -321,7 +321,11 @@ class WebpayReturnView(APIView):
             for number in seat_numbers
         ]
         seats_updated = db.viajes.update_one(
-            {'_id': trip_id, '$and': seat_conditions},
+            {
+                '_id': trip_id,
+                'estado': {'$in': ('programado', 'lleno')},
+                '$and': seat_conditions,
+            },
             {
                 '$set': {
                     'asientos.$[asiento].estado': 'ocupado',
