@@ -447,35 +447,52 @@ class ViajeApiTests(SimpleTestCase):
 		self.assertEqual(update_doc['imagen_promocional_public_id'], 'viajes/new')
 		delete_mock.assert_called_once_with('viajes/old')
 
+	@patch('viajes.views.Usuario.objects.filter')
 	@patch('viajes.views.get_mongo_db')
-	def test_eliminar_viaje_con_reservas_devuelve_409(self, get_mongo_db):
+	def test_cancelar_viaje_marca_reembolso_y_notifica_pasajeros(self, get_mongo_db, filter_passengers):
 		self._autenticar()
 		self.collection.find_one.return_value = self.viaje
-		self.database.reservas.find_one.return_value = {'_id': ObjectId()}
+		self.collection.update_one.return_value = SimpleNamespace(matched_count=1)
+		self.database.reservas.find.return_value = [{
+			'_id': ObjectId(),
+			'pasajero_titular': {'id_pasajero': 73},
+		}]
+		filter_passengers.return_value.values_list.return_value = [73]
 		get_mongo_db.return_value = self.database
 
 		response = self.client.delete(f'/api/viajes/{self.viaje_id}/')
 
-		self.assertEqual(response.status_code, 409)
+		self.assertEqual(response.status_code, 204)
+		self.collection.update_one.assert_called_once()
 		self.collection.delete_one.assert_not_called()
+		reservation_query, reservation_update = self.database.reservas.update_many.call_args.args
+		self.assertEqual(reservation_query['estado'], 'confirmada')
+		self.assertEqual(reservation_update['$set']['reembolso_prueba']['plazo_dias'], 15)
+		notification_query, notification_update = self.database.notificaciones.update_one.call_args.args[:2]
+		self.assertEqual(notification_query['cancelacion_viaje_id'], str(self.viaje_id))
+		notification = notification_update['$setOnInsert']
+		self.assertEqual(notification['destinatarios'], [{'id_pasajero': '73', 'leido': False}])
+		self.assertIn('no procesa una devolución real en Transbank', notification['cuerpo'])
 
-	@patch('viajes.views.delete_trip_image')
+	@patch('viajes.views.Usuario.objects.filter')
 	@patch('viajes.views.get_mongo_db')
-	def test_eliminar_viaje_sin_reservas_devuelve_204_y_limpia_cloudinary(self, get_mongo_db, delete_mock):
+	def test_cancelar_viaje_sin_compradores_devuelve_204_y_conserva_imagen(self, get_mongo_db, filter_passengers):
 		self._autenticar()
 		self.collection.find_one.return_value = {
 			**self.viaje,
 			'imagen_promocional': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
 			'imagen_promocional_public_id': 'viajes/poster',
 		}
-		self.database.reservas.find_one.return_value = None
+		self.collection.update_one.return_value = SimpleNamespace(matched_count=1)
+		self.database.reservas.find.return_value = []
+		filter_passengers.return_value.values_list.return_value = []
 		get_mongo_db.return_value = self.database
 
 		response = self.client.delete(f'/api/viajes/{self.viaje_id}/')
 
 		self.assertEqual(response.status_code, 204)
-		self.collection.delete_one.assert_called_once_with({'_id': self.viaje_id})
-		delete_mock.assert_called_once_with('viajes/poster')
+		self.collection.delete_one.assert_not_called()
+		self.database.notificaciones.update_one.assert_not_called()
 
 	def test_serializer_soporta_url_cloudinary_y_gridfs_heredado(self):
 		legacy_id = ObjectId()

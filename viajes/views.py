@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 
 from config.mongo import get_mongo_db
 from reserva_de_asientos.services import liberar_bloqueos_vencidos
+from usuarios.models import Usuario
 from usuarios.permissions import IsAppAdministrator
 from .cloudinary_service import CloudinaryConfigError, delete_trip_image, upload_trip_image
 from .serializers import ViajeQuerySerializer, ViajeReadSerializer, ViajeWriteSerializer
@@ -23,7 +24,7 @@ from .serializers import ViajeQuerySerializer, ViajeReadSerializer, ViajeWriteSe
 logger = logging.getLogger(__name__)
 ERROR_400 = OpenApiResponse(description='Solicitud inválida o identificador mal formado.')
 ERROR_404 = OpenApiResponse(description='Viaje, administrador o vehículo no encontrado.')
-ERROR_409 = OpenApiResponse(description='No se puede eliminar el viaje porque tiene reservas asociadas.')
+ERROR_409 = OpenApiResponse(description='El viaje ya finalizó o no se puede cancelar.')
 ERROR_500 = OpenApiResponse(description='Error interno o conexión con MongoDB no disponible.')
 
 
@@ -386,15 +387,85 @@ class ViajeDetailView(PublicReadAPIView):
 			viaje = db.viajes.find_one({'_id': object_id})
 			if viaje is None:
 				return Response({'detail': 'Viaje no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
-			if db.reservas.find_one({'viaje_reservado.id_viaje_reservado': object_id}):
+			if viaje.get('estado') not in ('programado', 'lleno', 'cancelado'):
 				return Response(
-					{'detail': 'No se puede eliminar un viaje con reservas asociadas.'},
+					{'detail': 'Solo se pueden cancelar viajes programados o llenos.'},
 					status=status.HTTP_409_CONFLICT,
 				)
-			db.viajes.delete_one({'_id': object_id})
-			_cleanup_previous_trip_image(db, viaje)
+			cancelled_at = viaje.get('cancelado_en') or datetime.now(timezone.utc)
+			if viaje.get('estado') != 'cancelado':
+				result = db.viajes.update_one(
+					{'_id': object_id, 'estado': {'$in': ('programado', 'lleno')}},
+					{'$set': {
+						'estado': 'cancelado',
+						'cancelado_en': cancelled_at,
+						'cancelado_por': str(request.user.pk),
+					}},
+				)
+				if result.matched_count == 0:
+					return Response(
+						{'detail': 'El viaje ya no se encuentra disponible para cancelar.'},
+						status=status.HTTP_409_CONFLICT,
+					)
+
+			fecha_estimada = cancelled_at + timedelta(days=15)
+			query_reservas = {
+				'viaje_reservado.id_viaje_reservado': object_id,
+				'estado': 'confirmada',
+			}
+			reservas_confirmadas = list(db.reservas.find(query_reservas))
+			db.reservas.update_many(
+				query_reservas,
+				{'$set': {'reembolso_prueba': {
+					'estado': 'pendiente',
+					'plazo_dias': 15,
+					'fecha_estimada': fecha_estimada,
+				}}},
+			)
+			pasajero_ids = {
+				reserva.get('pasajero_titular', {}).get('id_pasajero')
+				for reserva in reservas_confirmadas
+				if reserva.get('pasajero_titular', {}).get('id_pasajero') is not None
+			}
+			pasajeros_activos = Usuario.objects.filter(
+				cuenta_id__in=pasajero_ids,
+				rol=Usuario.Rol.PASAJERO,
+				cuenta__is_active=True,
+			).values_list('cuenta_id', flat=True)
+			destinatarios = [
+				{'id_pasajero': str(pasajero_id), 'leido': False}
+				for pasajero_id in pasajeros_activos
+			]
+			if destinatarios:
+				perfil = request.user.perfil
+				fecha_texto = fecha_estimada.strftime('%d/%m/%Y')
+				db.notificaciones.update_one(
+					{'cancelacion_viaje_id': str(object_id)},
+					{'$setOnInsert': {
+						'cancelacion_viaje_id': str(object_id),
+						'titulo': f"Viaje cancelado: {viaje.get('artista', viaje['titulo'])}",
+						'cuerpo': (
+							f"El viaje para {viaje.get('artista', viaje['titulo'])} fue cancelado. "
+							f"El reembolso de prueba por el monto pagado quedará pendiente y "
+							f"se estima dentro de 15 días, hasta el {fecha_texto}. "
+							"Esta simulación no procesa una devolución real en Transbank."
+						),
+						'fecha_creacion': datetime.now(timezone.utc),
+						'audiencia': {
+							'tipo': 'cancelacion_viaje',
+							'id_viaje': str(object_id),
+						},
+						'administrador': {
+							'id_admin': str(request.user.pk),
+							'nombre': perfil.nombre_completo,
+						},
+						'destinatarios': destinatarios,
+					}},
+					upsert=True,
+				)
 			return Response(status=status.HTTP_204_NO_CONTENT)
 		except Exception:
+			logger.exception('Error inesperado al cancelar viaje.')
 			return _error_servidor()
 
 
