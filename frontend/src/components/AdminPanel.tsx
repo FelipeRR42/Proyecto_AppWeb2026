@@ -26,7 +26,8 @@ import {
   type AdminReservation,
   type AdminVehicle,
 } from '../services/admin'
-import { getSessionUser, logoutSession } from '../services/auth'
+import { logoutSession } from '../services/auth'
+import { useSessionUser } from '../hooks/useSessionUser'
 import type { Trip, TripSeat } from '../types/trip'
 
 type AdminView = 'dashboard' | 'trips' | 'publish' | 'monitor'
@@ -821,14 +822,14 @@ export default function AdminPanel() {
   const [view, setView] = useState<AdminView>('dashboard')
   const [selectedTripId, setSelectedTripId] = useState('')
   const [logoutError, setLogoutError] = useState<string | null>(null)
-  const sessionUser = getSessionUser()
+  const sessionUser = useSessionUser()
   const { data, loading, error, refresh } = useTripsData(view)
 
   useEffect(() => {
     if (!sessionUser || sessionUser.role !== 'administrador') {
       window.location.replace('/login')
     }
-  }, [sessionUser])
+  }, [sessionUser?.role])
 
   useEffect(() => {
     if (data?.trips.length && !data.trips.some((trip) => trip.id === selectedTripId)) {
