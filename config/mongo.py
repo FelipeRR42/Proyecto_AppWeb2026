@@ -20,6 +20,7 @@ def get_mongo_client():
             mongo_uri,
             maxPoolSize=50,
             serverSelectionTimeoutMS=5000,
+            tz_aware=True,
         )
     return _mongo_client
 

@@ -1,4 +1,5 @@
 import { API_URL } from './trips'
+import { clearSession, getCsrfToken, refreshAccessToken } from './auth'
 
 export type PassengerDetails = {
   nombre_completo: string
@@ -12,6 +13,41 @@ export type Reservation = {
   id_reserva: string
   estado: string
   bloqueado_hasta: string
+}
+
+export type WebpayPayment = {
+  token: string
+  url: string
+}
+
+async function authenticatedFetch(path: string, init: RequestInit): Promise<Response> {
+  const send = async () => {
+    const headers = new Headers(init.headers)
+    if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(init.method?.toUpperCase() ?? 'GET')) {
+      headers.set('X-CSRFToken', await getCsrfToken())
+    }
+    return fetch(`${API_URL}${path}`, {
+      ...init,
+      credentials: 'include',
+      headers,
+    })
+  }
+
+  let response = await send()
+  if (response.status !== 401) return response
+
+  const refreshed = await refreshAccessToken()
+  if (!refreshed) {
+    clearSession()
+    throw new Error('Tu sesión venció o ya no es válida. Inicia sesión nuevamente.')
+  }
+
+  response = await send()
+  if (response.status === 401) {
+    clearSession()
+    throw new Error('Tu sesión venció o ya no es válida. Inicia sesión nuevamente.')
+  }
+  return response
 }
 
 async function getErrorMessage(response: Response): Promise<string> {
@@ -35,7 +71,7 @@ async function getErrorMessage(response: Response): Promise<string> {
 }
 
 async function postJson(path: string, payload: unknown): Promise<unknown> {
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await authenticatedFetch(path, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -51,22 +87,7 @@ async function postJson(path: string, payload: unknown): Promise<unknown> {
   return response.json() as Promise<unknown>
 }
 
-export async function createPassenger(details: PassengerDetails): Promise<string> {
-  const response = await postJson('/pasajeros/', details)
-  if (
-    typeof response !== 'object' ||
-    response === null ||
-    !('id' in response) ||
-    typeof response.id !== 'string' ||
-    response.id.length === 0
-  ) {
-    throw new Error('La API no devolvió el identificador del pasajero.')
-  }
-  return response.id
-}
-
 export async function createReservation(payload: {
-  id_pasajero: string
   id_viaje: string
   tipo_viaje: 'ida' | 'ida_vuelta'
   asientos: number[]
@@ -95,9 +116,27 @@ export async function createReservation(payload: {
   }
 }
 
+export async function initiateWebpayPayment(reservationId: string): Promise<WebpayPayment> {
+  const response = await postJson(
+    `/reservas/${encodeURIComponent(reservationId)}/pago/webpay/`,
+    {},
+  )
+  if (
+    typeof response !== 'object' ||
+    response === null ||
+    !('token' in response) ||
+    typeof response.token !== 'string' ||
+    !('url' in response) ||
+    typeof response.url !== 'string'
+  ) {
+    throw new Error('La API devolvió una respuesta de pago con un formato inesperado.')
+  }
+  return { token: response.token, url: response.url }
+}
+
 export async function cancelReservation(reservationId: string): Promise<void> {
-  const response = await fetch(
-    `${API_URL}/reservas/${encodeURIComponent(reservationId)}/cancelar/`,
+  const response = await authenticatedFetch(
+    `/reservas/${encodeURIComponent(reservationId)}/cancelar/`,
     {
       method: 'POST',
       headers: { Accept: 'application/json' },

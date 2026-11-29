@@ -1022,8 +1022,12 @@ a:focus-visible {
 }
 
 .reservation-confirm {
+  display: inline-flex;
   width: 100%;
   min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   border: 0;
   border-radius: 6px;
   background: var(--green);
@@ -1031,6 +1035,12 @@ a:focus-visible {
   cursor: pointer;
   font-size: 10px;
   font-weight: 700;
+}
+
+.reservation-pay {
+  min-height: 38px;
+  margin-top: 3px;
+  font-size: 10px;
 }
 
 .reservation-confirm:disabled {
@@ -1241,6 +1251,18 @@ a:focus-visible {
 .notice-empty {
   justify-content: center;
   text-align: left;
+}
+
+.notice-payment-success {
+  margin-bottom: 12px;
+  border-color: #b8ddc8;
+  background: #f2faf5;
+}
+
+.notice-payment-warning {
+  margin-bottom: 12px;
+  border-color: #e7d8a8;
+  background: #fffdf5;
 }
 
 .retry-button {
