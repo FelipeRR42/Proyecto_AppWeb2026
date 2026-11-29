@@ -18,6 +18,8 @@ const EMPTY_FILTERS: TripFilters = {
   cuposMinimos: '',
   orden: 'fecha',
 }
+const LOAD_ERROR_MESSAGE =
+  'No pudimos cargar los viajes. Comprueba tu conexión e inténtalo otra vez.'
 
 const PAYMENT_RESULTS: Record<string, { title: string; message: string; style: string }> = {
   aprobado: {
@@ -111,11 +113,8 @@ export default function TripsSection({ onChooseSeat, reloadKey }: TripsSectionPr
         }
       } catch (reason) {
         if (controller.signal.aborted) return
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : 'Ocurrió un error inesperado al consultar la API.',
-        )
+        console.error('No se pudieron cargar los viajes.', reason)
+        setError(LOAD_ERROR_MESSAGE)
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -328,8 +327,7 @@ export default function TripsSection({ onChooseSeat, reloadKey }: TripsSectionPr
         {!loading && error && (
           <div className="notice notice-error" role="alert">
             <div className="notice-copy">
-              <strong>No pudimos cargar los viajes.</strong>
-              <p>{error} Comprueba tu conexión e inténtalo otra vez.</p>
+              <strong>{error}</strong>
             </div>
             <button
               className="retry-button"

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 @plugin "daisyui" {
   themes: light --default;
@@ -6,20 +6,20 @@
 
 :root {
   font-family: 'DM Sans', sans-serif;
-  color: #24252b;
-  background: #f4f4f7;
+  color: #111827;
+  background: #f8fafc;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --ink: #24252b;
-  --muted: #777a83;
-  --line: #e6e7eb;
+  --ink: #111827;
+  --muted: #64748b;
+  --line: #e5e7eb;
   --paper: #fff;
-  --canvas: #f4f4f7;
-  --blue: #1654cf;
-  --green: #13784b;
-  --display: 'Manrope', sans-serif;
+  --canvas: #f8fafc;
+  --blue: #1d4ed8;
+  --green: #15803d;
+  --display: 'DM Sans', sans-serif;
 }
 
 * {
@@ -2704,4 +2704,586 @@ a:focus-visible {
   .admin-image-preview { flex-wrap: wrap; }
   .admin-image-preview > img { width: 92px; }
   .admin-footer { flex-direction: column; }
+}
+
+body {
+  background: #f8fafc;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  min-height: 64px;
+  gap: 20px;
+  padding-right: max(24px, calc((100vw - 1140px) / 2));
+  padding-left: max(24px, calc((100vw - 1140px) / 2));
+  border-bottom-color: #e5e7eb;
+  background: rgb(255 255 255 / 96%);
+  backdrop-filter: blur(12px);
+}
+
+.feature-strip {
+  width: min(1280px, calc(100% - 48px));
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+}
+
+.site-header .account-button:not(.account-logout) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1;
+}
+
+.trip-card {
+  padding: 0;
+  border-color: #e5e7eb;
+  border-radius: 12px;
+}
+
+.trip-card-content {
+  padding: 14px 16px 16px;
+}
+
+.trip-poster-venue {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.trip-poster-venue svg {
+  flex: 0 0 auto;
+}
+
+.trip-poster-venue span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trip-poster-media {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+
+.trip-poster-media > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.trip-poster-placeholder {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgb(255 255 255 / 90%), transparent 58%),
+    #eaf0fa;
+  color: #52647e;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.trip-card-horizontal {
+  border-radius: 12px;
+}
+
+.trip-card-horizontal > .trip-poster {
+  grid-column: 1 / -1;
+}
+
+.trip-card-horizontal .trip-poster-media {
+  height: 180px;
+  aspect-ratio: auto;
+}
+
+.hero-kicker {
+  font-size: 12px;
+}
+
+.hero-description {
+  font-size: 16px;
+}
+
+.section-kicker {
+  font-size: 12px;
+}
+
+.feature-item {
+  font-size: 14px;
+}
+
+.feature-item strong {
+  font-size: 14px;
+}
+
+.account-profile {
+  font-size: 13px;
+}
+
+.account-profile span {
+  font-size: 12px;
+}
+
+.trip-category,
+.trip-event-date,
+.trip-details p,
+.trip-extra > p,
+.trip-description,
+.trip-price span,
+.trip-price small,
+.trip-details-toggle,
+.trip-select,
+.availability-unreported,
+.trip-card-horizontal .trip-category,
+.trip-card-horizontal .trip-date,
+.trip-card-horizontal .trip-subtitle,
+.trip-card-horizontal .trip-details p,
+.trip-card-horizontal .trip-schedule p,
+.trip-card-horizontal .trip-price span,
+.trip-card-horizontal .trip-seat-count {
+  font-size: 14px;
+}
+
+.availability-badge {
+  font-size: 13px;
+}
+
+.trip-artist {
+  font-size: 14px;
+}
+
+.trip-title,
+.trip-card-horizontal .trip-title {
+  font-size: 18px;
+}
+
+.availability-caption {
+  font-size: 13px;
+}
+
+.trip-price strong,
+.trip-card-horizontal .trip-price strong {
+  font-size: 18px;
+}
+
+.trip-select,
+.trip-card-horizontal .trip-select,
+.trip-details-toggle {
+  min-height: 40px;
+  padding-right: 14px;
+  padding-left: 14px;
+  border-radius: 8px;
+}
+
+.filter-field,
+.login-form label,
+.reservation-form label,
+.trip-type-options legend {
+  font-size: 14px;
+}
+
+.filter-field input,
+.filter-field select,
+.price-inputs input,
+.login-form input,
+.reservation-form input {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.panel-title h2,
+.reservation-trip-copy h2,
+.seat-panel-heading h2,
+.reservation-summary h2 {
+  font-size: 18px;
+}
+
+.filter-error,
+.results-heading p,
+.notice-copy strong,
+.notice-copy p,
+.retry-button,
+.reservation-heading > p:last-child,
+.reservation-trip-copy > span,
+.reservation-trip-meta > span,
+.reservation-availability,
+.seat-count,
+.trip-type-option,
+.trip-type-option span,
+.seat-legend > span,
+.seat-map-front,
+.seat-map-empty p,
+.summary-row,
+.summary-row strong,
+.summary-total,
+.reservation-form legend,
+.reservation-account-summary,
+.reservation-account-summary strong,
+.reservation-form-note,
+.reservation-action-error,
+.reservation-action-message,
+.reservation-hold,
+.reservation-hold strong,
+.reservation-api-note {
+  font-size: 14px;
+}
+
+.summary-total strong {
+  font-size: 20px;
+}
+
+.login-intro,
+.login-form label,
+.login-register,
+.login-admin-note {
+  font-size: 15px;
+}
+
+.login-form input {
+  min-height: 42px;
+}
+
+.admin-eyebrow {
+  font-size: 12px;
+}
+
+.admin-page-subtitle,
+.admin-form label,
+.admin-form-grid > label > span,
+.admin-monitor-select {
+  font-size: 15px;
+}
+
+.admin-form input,
+.admin-form select,
+.admin-form textarea,
+.admin-form-grid input,
+.admin-form-grid select,
+.admin-form-grid textarea,
+.admin-monitor-select select {
+  font-size: 14px;
+}
+
+.admin-form label small,
+.admin-field-label small,
+.admin-help-text,
+.admin-form-section-heading p,
+.admin-card-subtitle,
+.admin-trip-meta span,
+.admin-seat-legend span,
+.admin-passenger-copy > span,
+.admin-passenger-copy small,
+.admin-table-scroll {
+  font-size: 13px;
+}
+
+.admin-card-heading h2,
+.admin-form-section-heading h2,
+.admin-monitor-trip-details h2 {
+  font-size: 18px;
+}
+
+.admin-user-copy strong,
+.admin-passenger-copy strong,
+.admin-trip-table td:first-child strong {
+  font-size: 14px;
+}
+
+.admin-user-copy > span,
+.admin-passenger-copy > span,
+.admin-trip-table td {
+  font-size: 14px;
+}
+
+.admin-trip-table th,
+.admin-badge,
+.admin-count {
+  font-size: 13px;
+}
+
+
+
+.admin-topbar {
+  padding-right: max(24px, calc((100vw - 1280px) / 2));
+  padding-left: max(24px, calc((100vw - 1280px) / 2));
+}
+
+.hero-section h1 {
+  max-width: 760px;
+  font-size: clamp(32px, 4vw, 48px);
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+.hero-section h1 span {
+  display: inline;
+}
+
+.btn.btn-primary,
+.btn.btn-secondary,
+.account-button:not(.account-logout),
+.apply-filters,
+.clear-filters,
+.retry-button,
+.login-submit,
+.reservation-confirm,
+.reservation-cancel,
+.admin-button {
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-right: 20px;
+  padding-left: 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.account-button:not(.account-logout):not(.account-button-primary),
+.clear-filters,
+.retry-button,
+.reservation-cancel,
+.admin-button-outline,
+.btn.btn-secondary {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+}
+
+.btn.btn-primary,
+.apply-filters,
+.login-submit,
+.reservation-confirm,
+.admin-button-green {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.admin-button-green,
+.reservation-confirm,
+.admin-form-actions .admin-button-green {
+  background: #15803d;
+}
+
+.feature-icon {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.feature-icon-green,
+.feature-icon-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.trips-section {
+  width: min(1280px, calc(100% - 48px));
+}
+
+.section-heading {
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.section-heading-copy {
+  text-align: center;
+}
+
+.section-heading .section-kicker {
+  color: #64748b;
+}
+
+.section-heading h2 {
+  font-size: clamp(20px, 2.2vw, 24px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.all-trips-link {
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.search-page {
+  padding-right: 24px;
+  padding-left: 24px;
+}
+
+.search-page > .section-kicker,
+.search-page > .page-title,
+.search-page .search-layout {
+  width: min(1280px, 100%);
+}
+
+.page-title,
+.reservation-heading h1,
+.admin-page-heading h1 {
+  color: #111827;
+  font-family: 'DM Sans', sans-serif;
+  font-size: clamp(30px, 3.2vw, 36px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.filter-panel {
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
+  border-color: #e5e7eb;
+  background: #fff;
+  opacity: 1;
+}
+
+.filter-field input,
+.filter-field select,
+.price-inputs,
+.price-inputs input,
+.results-panel {
+  background-color: #fff;
+  opacity: 1;
+}
+
+.filter-field input,
+.filter-field select {
+  border-color: #e5e7eb;
+}
+
+.login-page {
+  background: #f8fafc;
+}
+
+.login-content {
+  width: min(440px, 100%);
+}
+
+.login-card {
+  border-color: #e5e7eb;
+  border-radius: 12px;
+}
+
+.login-card h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.admin-main {
+  width: min(1280px, calc(100% - 48px));
+}
+
+.admin-page-heading h1 {
+  font-size: clamp(30px, 3.2vw, 36px);
+}
+
+.admin-button {
+  min-height: 40px;
+  font-weight: 600;
+}
+
+.admin-navigation button,
+.admin-exit-button {
+  min-height: 40px;
+  padding-right: 14px;
+  padding-left: 14px;
+  font-size: 13px;
+}
+
+.reservation-back {
+  min-height: 40px;
+  padding-right: 12px;
+  padding-left: 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.register-submit {
+  background: #15803d;
+}
+
+.register-submit:hover:not(:disabled) {
+  background: #166534;
+}
+
+@media (max-width: 560px) {
+  .site-header {
+    gap: 20px;
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .header-actions {
+    gap: 5px;
+  }
+
+  .account-button:not(.account-logout) {
+    padding-right: 9px;
+    padding-left: 9px;
+    font-size: 11px;
+  }
+
+  .search-page {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .trips-section {
+    width: calc(100% - 28px);
+  }
+
+  .admin-main {
+    width: calc(100% - 28px);
+  }
+
+  .hero-section h1 {
+    font-size: clamp(32px, 9vw, 42px);
+  }
+
+  .trip-card-horizontal .trip-poster-media {
+    height: 150px;
+  }
+
+  .trip-card-content {
+    padding: 13px;
+  }
+}
+
+@media (min-width: 1024px) {
+  body {
+    zoom: 1.25;
+  }
+}
+
+@media (max-width: 1023px) {
+  body {
+    zoom: 1;
+  }
 }
