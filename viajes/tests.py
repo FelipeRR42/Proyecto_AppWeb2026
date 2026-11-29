@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from bson import ObjectId
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
 
@@ -226,6 +227,73 @@ class ViajeApiTests(SimpleTestCase):
 		)
 		self.assertEqual(documento['patente_vehiculo'], self.vehiculo_id)
 		self.assertEqual(len(documento['asientos']), 2)
+
+	@patch('viajes.views.GridFS')
+	@patch('viajes.views.get_mongo_db')
+	def test_crear_viaje_acepta_imagen_y_cupos_limitados(self, get_mongo_db, gridfs):
+		self._autenticar()
+		self.database.vehiculos.find_one.return_value = self.vehiculo
+		self.collection.insert_one.return_value = SimpleNamespace(inserted_id=self.viaje_id)
+		self.collection.find_one.return_value = self.viaje
+		gridfs.return_value.put.return_value = ObjectId()
+		get_mongo_db.return_value = self.database
+		payload = {
+			**self._payload(),
+			'cupos_disponibles': '1',
+			'imagen_promocional': SimpleUploadedFile(
+				'poster.png',
+				b'\x89PNG\r\n\x1a\nimage-data',
+				content_type='image/png',
+			),
+		}
+
+		response = self.client.post('/api/viajes/', payload, format='multipart')
+
+		documento = self.collection.insert_one.call_args.args[0]
+		self.assertEqual(response.status_code, 201)
+		self.assertEqual(len(documento['asientos']), 1)
+		self.assertIn('imagen_promocional', documento)
+		gridfs.return_value.put.assert_called_once()
+
+	@patch('viajes.views.get_mongo_db')
+	def test_crear_viaje_rechaza_cupos_superiores_a_capacidad(self, get_mongo_db):
+		self._autenticar()
+		self.database.vehiculos.find_one.return_value = self.vehiculo
+		get_mongo_db.return_value = self.database
+
+		response = self.client.post(
+			'/api/viajes/',
+			{**self._payload(), 'cupos_disponibles': 3},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn('cupos_disponibles', response.data)
+		self.collection.insert_one.assert_not_called()
+
+	def test_imagen_promocional_valida_tipo_real_y_largo_maximo(self):
+		invalid_image = SimpleUploadedFile(
+			'poster.png',
+			b'not-an-image',
+			content_type='image/png',
+		)
+		oversized = SimpleUploadedFile(
+			'poster.png',
+			b'\x89PNG\r\n\x1a\n' + (b'x' * (5 * 1024 * 1024)),
+			content_type='image/png',
+		)
+		base = self._payload()
+		self._autenticar()
+		invalid = self.client.post('/api/viajes/', {
+			**base,
+			'imagen_promocional': invalid_image,
+		}, format='multipart')
+		too_large = self.client.post('/api/viajes/', {
+			**base,
+			'imagen_promocional': oversized,
+		}, format='multipart')
+		self.assertEqual(invalid.status_code, 400)
+		self.assertEqual(too_large.status_code, 400)
 
 	@patch('viajes.views.get_mongo_db')
 	def test_crear_viaje_rechaza_vehiculo_inexistente(self, get_mongo_db):

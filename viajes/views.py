@@ -1,9 +1,13 @@
+import logging
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiTypes, extend_schema
+from gridfs import GridFS
+from gridfs.errors import NoFile
 from pymongo.errors import PyMongoError
+from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny, SAFE_METHODS
 from rest_framework.response import Response
@@ -15,6 +19,7 @@ from usuarios.permissions import IsAppAdministrator
 from .serializers import ViajeQuerySerializer, ViajeReadSerializer, ViajeWriteSerializer
 
 
+logger = logging.getLogger(__name__)
 ERROR_400 = OpenApiResponse(description='Solicitud inválida o identificador mal formado.')
 ERROR_404 = OpenApiResponse(description='Viaje, administrador o vehículo no encontrado.')
 ERROR_409 = OpenApiResponse(description='No se puede eliminar el viaje porque tiene reservas asociadas.')
@@ -40,6 +45,7 @@ def _crear_documento(values, administrador, vehiculo, asientos=None):
 		'descripcion': values['descripcion'],
 		'origen': values['origen'],
 		'destino': values['destino'],
+		'direccion_destino': values.get('direccion_destino', values['destino']),
 		'fecha_evento': values['fecha_evento'],
 		'fecha_salida': values['fecha_salida'],
 		'fecha_retorno': values['fecha_retorno'],
@@ -50,7 +56,7 @@ def _crear_documento(values, administrador, vehiculo, asientos=None):
 		'patente_vehiculo': vehiculo['_id'],
 		'asientos': asientos if asientos is not None else [
 			{'num_asiento': number, 'estado': 'disponible', 'bloqueado_hasta': None}
-			for number in range(1, vehiculo['capacidad_maxima'] + 1)
+			for number in range(1, values.get('cupos_disponibles', vehiculo['capacidad_maxima']) + 1)
 		],
 	}
 
@@ -197,21 +203,49 @@ class ViajeListCreateView(PublicReadAPIView):
 			db = get_mongo_db()
 			values = dict(serializer.validated_data)
 			values.pop('administrador_id', None)
+			image = values.pop('imagen_promocional', None)
 			vehiculo, error = _resolver_referencias(db, values)
 			if error:
 				return error
+			cupos = values.get('cupos_disponibles', vehiculo['capacidad_maxima'])
+			if cupos > vehiculo['capacidad_maxima']:
+				return Response(
+					{'cupos_disponibles': ['No puede superar la capacidad del vehículo.']},
+					status=status.HTTP_400_BAD_REQUEST,
+				)
 			profile = request.user.perfil
 			administrador = {
 				'id_admin': str(request.user.pk),
 				'nombre': profile.nombre_completo,
 			}
 			documento = _crear_documento(values, administrador, vehiculo)
+			image_id = None
+			if image is not None:
+				extension = image.name.rsplit('.', 1)[-1].lower()
+				content_type = 'image/jpeg' if extension in ('jpg', 'jpeg') else f'image/{extension}'
+				image_id = GridFS(db).put(
+					image,
+					filename=image.name,
+					content_type=content_type,
+				)
+				documento['imagen_promocional'] = image_id
 			result = db.viajes.insert_one(documento)
+			image_id = None
 			viaje = db.viajes.find_one({'_id': result.inserted_id})
 			return Response(ViajeReadSerializer(viaje).data, status=status.HTTP_201_CREATED)
 		except (PyMongoError, ValueError, KeyError):
+			if 'image_id' in locals() and image_id is not None:
+				try:
+					GridFS(db).delete(image_id)
+				except PyMongoError:
+					logger.exception('No se pudo limpiar una imagen de viaje incompleta.')
 			return _error_servidor()
 		except Exception:
+			if 'image_id' in locals() and image_id is not None:
+				try:
+					GridFS(db).delete(image_id)
+				except PyMongoError:
+					logger.exception('No se pudo limpiar una imagen de viaje incompleta.')
 			return _error_servidor()
 
 
@@ -274,6 +308,7 @@ class ViajeDetailView(PublicReadAPIView):
 					'descripcion': viaje_actual['descripcion'],
 					'origen': viaje_actual['origen'],
 					'destino': viaje_actual['destino'],
+					'direccion_destino': viaje_actual.get('direccion_destino', viaje_actual['destino']),
 					'fecha_evento': viaje_actual['fecha_evento'],
 					'fecha_salida': viaje_actual['fecha_salida'],
 					'fecha_retorno': viaje_actual['fecha_retorno'],
@@ -289,6 +324,8 @@ class ViajeDetailView(PublicReadAPIView):
 				return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 			values = dict(serializer.validated_data)
 			values.pop('administrador_id', None)
+			values.pop('imagen_promocional', None)
+			values.pop('cupos_disponibles', None)
 			vehiculo, error = _resolver_referencias(get_mongo_db(), values)
 			if error:
 				return error
@@ -326,4 +363,26 @@ class ViajeDetailView(PublicReadAPIView):
 			db.viajes.delete_one({'_id': object_id})
 			return Response(status=status.HTTP_204_NO_CONTENT)
 		except Exception:
+			return _error_servidor()
+
+
+class ViajeImageView(APIView):
+	permission_classes = [AllowAny]
+
+	def get(self, request, image_id):
+		if not ObjectId.is_valid(image_id):
+			return Response({'detail': 'Identificador inválido.'}, status=status.HTTP_400_BAD_REQUEST)
+		try:
+			file = GridFS(get_mongo_db()).get(ObjectId(image_id))
+			response = HttpResponse(file.read(), content_type=file.content_type or 'application/octet-stream')
+			response['Cache-Control'] = 'public, max-age=86400'
+			response['X-Content-Type-Options'] = 'nosniff'
+			return response
+		except NoFile:
+			return Response({'detail': 'Imagen no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+		except PyMongoError:
+			logger.exception('No se pudo consultar la imagen promocional del viaje.')
+			return _error_servidor()
+		except Exception:
+			logger.exception('Error inesperado al consultar la imagen promocional del viaje.')
 			return _error_servidor()
