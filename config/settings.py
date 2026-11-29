@@ -156,6 +156,13 @@ WEBPAY_FRONTEND_URL = config(
     default='http://localhost:5173/viajes',
 )
 
+# Cloudinary Configuration
+CLOUDINARY_URL = config('CLOUDINARY_URL', default='')
+CLOUDINARY_CLOUD_NAME = config('CLOUDINARY_CLOUD_NAME', default='')
+CLOUDINARY_API_KEY = config('CLOUDINARY_API_KEY', default='')
+CLOUDINARY_API_SECRET = config('CLOUDINARY_API_SECRET', default='')
+CLOUDINARY_FOLDER = config('CLOUDINARY_FOLDER', default='viajes')
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
