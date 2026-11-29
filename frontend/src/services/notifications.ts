@@ -31,6 +31,31 @@ function isRecipient(
     typeof value.leido === 'boolean'
 }
 
+function parseAudience(value: unknown): NotificationAudience | null {
+  if (!isRecord(value)) return null
+  if (value.tipo === 'todos') return { tipo: 'todos' }
+  if (value.tipo === 'viaje' && typeof value.id_viaje === 'string') {
+    return { tipo: 'viaje', id_viaje: value.id_viaje }
+  }
+  if (value.tipo === 'fecha' && typeof value.fecha === 'string') {
+    return { tipo: 'fecha', fecha: value.fecha }
+  }
+  if (value.tipo === 'pasajeros') {
+    const selectedIds = value.ids_pasajeros
+    if (
+      selectedIds === undefined ||
+      (Array.isArray(selectedIds) &&
+        selectedIds.every((id) => typeof id === 'number'))
+    ) {
+      return {
+        tipo: 'pasajeros',
+        ...(Array.isArray(selectedIds) ? { ids_pasajeros: selectedIds } : {}),
+      }
+    }
+  }
+  return null
+}
+
 function parseNotification(value: unknown): AppNotification {
   if (
     !isRecord(value) ||
@@ -45,35 +70,6 @@ function parseNotification(value: unknown): AppNotification {
   ) {
     throw new Error('La API devolvió una notificación con un formato inesperado.')
   }
-  const audience = value.audiencia
-  let parsedAudience: NotificationAudience | null = null
-  if (audience !== null && audience !== undefined) {
-    if (!isRecord(audience)) {
-      throw new Error('La API devolvió una audiencia de notificación inválida.')
-    }
-    if (audience.tipo === 'todos') {
-      parsedAudience = { tipo: 'todos' }
-    } else if (audience.tipo === 'viaje' && typeof audience.id_viaje === 'string') {
-      parsedAudience = { tipo: 'viaje', id_viaje: audience.id_viaje }
-    } else if (audience.tipo === 'fecha' && typeof audience.fecha === 'string') {
-      parsedAudience = { tipo: 'fecha', fecha: audience.fecha }
-    } else if (audience.tipo === 'pasajeros') {
-      const selectedIds = audience.ids_pasajeros
-      if (
-        selectedIds !== undefined &&
-        (!Array.isArray(selectedIds) ||
-          !selectedIds.every((id) => typeof id === 'number'))
-      ) {
-        throw new Error('La API devolvió una lista de pasajeros inválida.')
-      }
-      parsedAudience = {
-        tipo: 'pasajeros',
-        ...(Array.isArray(selectedIds) ? { ids_pasajeros: selectedIds } : {}),
-      }
-    } else {
-      throw new Error('La API devolvió una audiencia de notificación inválida.')
-    }
-  }
   return {
     id_notificacion: value.id_notificacion,
     id_admin: value.id_admin,
@@ -81,7 +77,7 @@ function parseNotification(value: unknown): AppNotification {
     titulo: value.titulo,
     cuerpo: value.cuerpo,
     fecha_creacion: value.fecha_creacion,
-    audiencia: parsedAudience,
+    audiencia: parseAudience(value.audiencia),
     destinatarios: value.destinatarios,
   }
 }

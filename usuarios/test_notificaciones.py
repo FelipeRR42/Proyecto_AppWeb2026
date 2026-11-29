@@ -140,6 +140,7 @@ class NotificacionApiTests(TestCase):
     @patch('usuarios.notificacion_views.get_mongo_db')
     def test_pasajero_solo_lista_sus_notificaciones(self, get_mongo_db):
         self.client.force_authenticate(user=self.pasajero_account)
+        self.notificacion['audiencia'] = 'formato-antiguo-no-compatible'
         otro_pasajero = get_user_model().objects.create_user(
             username='otro-pasajero',
             email='otro@example.test',
@@ -168,6 +169,7 @@ class NotificacionApiTests(TestCase):
             respuesta.data[0]['destinatarios'][0]['id_pasajero'],
             str(self.pasajero_id),
         )
+        self.assertIsNone(respuesta.data[0]['audiencia'])
 
     @patch('usuarios.notificacion_views.get_mongo_db')
     def test_pasajero_puede_marcar_solo_su_notificacion_como_leida(self, get_mongo_db):

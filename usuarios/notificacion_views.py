@@ -130,12 +130,9 @@ def _destinatarios_para_audiencia(db, audiencia):
 def _documento_para_usuario(notificacion, user):
     if not is_app_administrator(user):
         user_id = str(user.pk)
-        audiencia = notificacion.get('audiencia')
-        if audiencia and audiencia.get('tipo') == 'pasajeros':
-            audiencia = {'tipo': 'pasajeros'}
         notificacion = {
             **notificacion,
-            'audiencia': audiencia,
+            'audiencia': None,
             'destinatarios': [
                 destinatario
                 for destinatario in notificacion.get('destinatarios', [])
