@@ -140,6 +140,20 @@ class NotificacionApiTests(TestCase):
     @patch('usuarios.notificacion_views.get_mongo_db')
     def test_pasajero_solo_lista_sus_notificaciones(self, get_mongo_db):
         self.client.force_authenticate(user=self.pasajero_account)
+        otro_pasajero = get_user_model().objects.create_user(
+            username='otro-pasajero',
+            email='otro@example.test',
+            password='Clave-segura-2026!',
+        )
+        Usuario.objects.create(
+            cuenta=otro_pasajero,
+            nombre_completo='Otro pasajero',
+            rol=Usuario.Rol.PASAJERO,
+        )
+        self.notificacion['destinatarios'].append({
+            'id_pasajero': str(otro_pasajero.pk),
+            'leido': False,
+        })
         self.notificaciones.find.return_value = [self.notificacion]
         get_mongo_db.return_value = self.db
 
@@ -149,6 +163,144 @@ class NotificacionApiTests(TestCase):
         self.notificaciones.find.assert_called_once_with({
             'destinatarios.id_pasajero': str(self.pasajero_id),
         })
+        self.assertEqual(len(respuesta.data[0]['destinatarios']), 1)
+        self.assertEqual(
+            respuesta.data[0]['destinatarios'][0]['id_pasajero'],
+            str(self.pasajero_id),
+        )
+
+    @patch('usuarios.notificacion_views.get_mongo_db')
+    def test_pasajero_puede_marcar_solo_su_notificacion_como_leida(self, get_mongo_db):
+        self.client.force_authenticate(user=self.pasajero_account)
+        self.notificaciones.update_one.return_value = SimpleNamespace(matched_count=1)
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.post(
+            f'/api/notificaciones/{self.notificacion_id}/leer/',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(respuesta.status_code, 204)
+        self.notificaciones.update_one.assert_called_once_with(
+            {
+                '_id': self.notificacion_id,
+                'destinatarios.id_pasajero': str(self.pasajero_id),
+            },
+            {'$set': {'destinatarios.$.leido': True}},
+        )
+
+    @patch('usuarios.notificacion_views.get_mongo_db')
+    def test_crear_aviso_para_pasajeros_con_reserva_de_un_viaje(self, get_mongo_db):
+        trip_id = ObjectId()
+        self.db.viajes = MagicMock()
+        self.db.viajes.find_one.return_value = {'_id': trip_id}
+        self.db.reservas = MagicMock()
+        self.db.reservas.find.return_value = [{
+            'pasajero_titular': {'id_pasajero': str(self.pasajero_id)},
+        }]
+        self.notificaciones.insert_one.return_value = SimpleNamespace(
+            inserted_id=self.notificacion_id,
+        )
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.post(
+            '/api/notificaciones/',
+            {
+                'titulo': 'Cambio de horario',
+                'cuerpo': 'La salida será una hora antes.',
+                'audiencia': {'tipo': 'viaje', 'id_viaje': str(trip_id)},
+            },
+            format='json',
+        )
+
+        self.assertEqual(respuesta.status_code, 201)
+        self.db.reservas.find.assert_called_once_with({
+            'viaje_reservado.id_viaje_reservado': {'$in': [trip_id]},
+            'estado': 'confirmada',
+        })
+        saved = self.notificaciones.insert_one.call_args.args[0]
+        self.assertEqual(
+            saved['destinatarios'],
+            [{'id_pasajero': str(self.pasajero_id), 'leido': False}],
+        )
+        self.assertEqual(saved['audiencia'], {
+            'tipo': 'viaje',
+            'id_viaje': str(trip_id),
+        })
+
+    @patch('usuarios.notificacion_views.get_mongo_db')
+    def test_crear_aviso_para_pasajeros_seleccionados(self, get_mongo_db):
+        another_account = get_user_model().objects.create_user(
+            username='seleccionado',
+            email='seleccionado@example.test',
+            password='Clave-segura-2026!',
+        )
+        Usuario.objects.create(
+            cuenta=another_account,
+            nombre_completo='Pasajero seleccionado',
+            rol=Usuario.Rol.PASAJERO,
+        )
+        self.notificaciones.insert_one.return_value = SimpleNamespace(
+            inserted_id=self.notificacion_id,
+        )
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.post(
+            '/api/notificaciones/',
+            {
+                'titulo': 'Aviso personal',
+                'cuerpo': 'Información importante.',
+                'audiencia': {
+                    'tipo': 'pasajeros',
+                    'ids_pasajeros': [self.pasajero_id, another_account.pk],
+                },
+            },
+            format='json',
+        )
+
+        self.assertEqual(respuesta.status_code, 201)
+        saved = self.notificaciones.insert_one.call_args.args[0]
+        self.assertEqual(
+            saved['destinatarios'],
+            [
+                {'id_pasajero': str(self.pasajero_id), 'leido': False},
+                {'id_pasajero': str(another_account.pk), 'leido': False},
+            ],
+        )
+
+    @patch('usuarios.notificacion_views.get_mongo_db')
+    def test_crear_aviso_por_fecha_busca_eventos_en_hora_local(self, get_mongo_db):
+        trip_id = ObjectId()
+        self.db.viajes = MagicMock()
+        self.db.viajes.find.return_value = [{'_id': trip_id}]
+        self.db.reservas = MagicMock()
+        self.db.reservas.find.return_value = [{
+            'pasajero_titular': {'id_pasajero': str(self.pasajero_id)},
+        }]
+        self.notificaciones.insert_one.return_value = SimpleNamespace(
+            inserted_id=self.notificacion_id,
+        )
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.post(
+            '/api/notificaciones/',
+            {
+                'titulo': 'Información del viaje',
+                'cuerpo': 'Te esperamos.',
+                'audiencia': {'tipo': 'fecha', 'fecha': '2026-12-10'},
+            },
+            format='json',
+        )
+
+        self.assertEqual(respuesta.status_code, 201)
+        date_query = self.db.viajes.find.call_args.args[0]['fecha_evento']
+        self.assertEqual(date_query['$gte'], datetime(2026, 12, 10, 3, tzinfo=timezone.utc))
+        self.assertEqual(date_query['$lt'], datetime(2026, 12, 11, 3, tzinfo=timezone.utc))
+        self.assertEqual(
+            self.notificaciones.insert_one.call_args.args[0]['destinatarios'][0]['id_pasajero'],
+            str(self.pasajero_id),
+        )
 
     @patch('usuarios.notificacion_views.get_mongo_db')
     def test_pasajero_no_puede_crear_notificacion(self, get_mongo_db):
