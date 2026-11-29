@@ -1,4 +1,6 @@
 const API_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+const SESSION_CHANGE_EVENT = 'mibus-session-change'
+const SESSION_KEYS = ['user_role', 'user_name']
 
 export type UserRole = 'pasajero' | 'administrador'
 
@@ -32,15 +34,46 @@ clearLegacyTokens()
 
 export function saveSession(session: LoginResponse): void {
   clearLegacyTokens()
-  sessionStorage.setItem('user_role', session.role)
-  sessionStorage.setItem('user_name', session.nombre_completo)
+  localStorage.setItem('user_role', session.role)
+  localStorage.setItem('user_name', session.nombre_completo)
+  sessionStorage.removeItem('user_role')
+  sessionStorage.removeItem('user_name')
+  notifySessionChange()
 }
 
 export function clearSession(): void {
   clearLegacyTokens()
+  localStorage.removeItem('user_role')
+  localStorage.removeItem('user_name')
   sessionStorage.removeItem('user_role')
   sessionStorage.removeItem('user_name')
   sessionStorage.removeItem('session_user')
+  notifySessionChange()
+}
+
+function notifySessionChange(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SESSION_CHANGE_EVENT))
+  }
+}
+
+export function subscribeToSessionChanges(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined
+
+  const handleStorage = (event: StorageEvent) => {
+    if (
+      event.storageArea === window.localStorage &&
+      (event.key === null || SESSION_KEYS.includes(event.key))
+    ) {
+      listener()
+    }
+  }
+  window.addEventListener('storage', handleStorage)
+  window.addEventListener(SESSION_CHANGE_EVENT, listener)
+  return () => {
+    window.removeEventListener('storage', handleStorage)
+    window.removeEventListener(SESSION_CHANGE_EVENT, listener)
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -232,13 +265,26 @@ export async function getCurrentPassengerProfile(): Promise<PassengerProfile> {
 }
 
 export function getSessionUser(): SessionUser | null {
-  const role = sessionStorage.getItem('user_role')
+  if (typeof window === 'undefined') return null
+
+  const legacyRole = sessionStorage.getItem('user_role')
+  const legacyName = sessionStorage.getItem('user_name')
+  const role = localStorage.getItem('user_role') ?? legacyRole
   if (role === 'pasajero' || role === 'administrador') {
+    const name = localStorage.getItem('user_name') ?? legacyName ?? ''
+    if (!localStorage.getItem('user_role')) {
+      localStorage.setItem('user_role', role)
+      localStorage.setItem('user_name', name)
+    }
+    sessionStorage.removeItem('user_role')
+    sessionStorage.removeItem('user_name')
     return {
       role,
-      nombre_completo: sessionStorage.getItem('user_name') ?? '',
+      nombre_completo: name,
     }
   }
+  localStorage.removeItem('user_role')
+  localStorage.removeItem('user_name')
   sessionStorage.removeItem('user_role')
   sessionStorage.removeItem('user_name')
   return null

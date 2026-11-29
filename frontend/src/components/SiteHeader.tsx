@@ -1,10 +1,11 @@
 import { BusFront, LogOut } from 'lucide-react'
 import BackButton from './BackButton'
-import { getSessionUser, logoutSession } from '../services/auth'
+import { logoutSession } from '../services/auth'
+import { useSessionUser } from '../hooks/useSessionUser'
 
 export default function SiteHeader() {
   const isSearchPage = window.location.pathname.replace(/\/+$/, '') === '/viajes'
-  const user = getSessionUser()
+  const user = useSessionUser()
 
   async function logout() {
     try {
@@ -29,7 +30,6 @@ export default function SiteHeader() {
       </a>
 
       <nav className="header-actions" aria-label="Cuenta">
-        <span className="header-route">Ovalle <span aria-hidden="true">→</span> Santiago</span>
         {isSearchPage && <BackButton />}
         {user ? (
           <>

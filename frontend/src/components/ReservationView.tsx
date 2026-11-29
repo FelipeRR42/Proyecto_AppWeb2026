@@ -14,15 +14,17 @@ import {
 import {
   cancelReservation,
   createReservation,
+  getReservationDetails,
   initiateWebpayPayment,
   type PassengerDetails,
   type Reservation,
+  type ReservationDetails,
 } from '../services/reservations'
 import {
   getCurrentPassengerProfile,
-  getSessionUser,
   registerAndLoginPassenger,
 } from '../services/auth'
+import { useSessionUser } from '../hooks/useSessionUser'
 import type { Trip, TripSeat } from '../types/trip'
 
 type ReservationViewProps = {
@@ -31,9 +33,20 @@ type ReservationViewProps = {
   error: string | null
   onBack: () => void
   onRetry: () => void
+  recoveryKey: number
+  returnedFromHistory: boolean
 }
 
 type TripType = 'ida' | 'ida_vuelta'
+type ActiveReservation = Reservation & Partial<ReservationDetails>
+
+function reservationStorageKey(tripId: string) {
+  return `active-reservation:${tripId}`
+}
+
+function leftSelectionStorageKey(tripId: string) {
+  return `seat-selection-left:${tripId}`
+}
 
 const dateTimeFormatter = new Intl.DateTimeFormat('es-CL', {
   weekday: 'long',
@@ -118,8 +131,10 @@ export default function ReservationView({
   error,
   onBack,
   onRetry,
+  recoveryKey,
+  returnedFromHistory,
 }: ReservationViewProps) {
-  const signedInUser = getSessionUser()
+  const signedInUser = useSessionUser()
   const usesSignedInAccount = signedInUser?.role === 'pasajero'
   const [selectedSeats, setSelectedSeats] = useState<number[]>([])
   const [tripType, setTripType] = useState<TripType>('ida')
@@ -133,7 +148,11 @@ export default function ReservationView({
   const [profileLoading, setProfileLoading] = useState(usesSignedInAccount)
   const [profileLoadError, setProfileLoadError] = useState(false)
   const [profileRequestVersion, setProfileRequestVersion] = useState(0)
-  const [reservation, setReservation] = useState<Reservation | null>(null)
+  const [reservation, setReservation] = useState<ActiveReservation | null>(null)
+  const [recoveryLoading, setRecoveryLoading] = useState(false)
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
+  const [returnedReadOnly, setReturnedReadOnly] = useState(false)
+  const [selectionNotice, setSelectionNotice] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [submitting, setSubmitting] = useState(false)
   const [paying, setPaying] = useState(false)
@@ -170,6 +189,100 @@ export default function ReservationView({
     }
   }, [usesSignedInAccount, profileRequestVersion])
 
+  useEffect(() => {
+    if (!trip) return
+
+    const storedReservationId = sessionStorage.getItem(reservationStorageKey(trip.id))
+    if (!storedReservationId) {
+      const leftSelection = sessionStorage.getItem(leftSelectionStorageKey(trip.id))
+      if (leftSelection) setSelectionNotice(true)
+      sessionStorage.removeItem(leftSelectionStorageKey(trip.id))
+      sessionStorage.removeItem(`seat-selection-active:${trip.id}`)
+      setRecoveryLoading(false)
+      setRecoveryError(null)
+      setReturnedReadOnly(false)
+      return
+    }
+
+    let active = true
+    setRecoveryLoading(true)
+    setRecoveryError(null)
+
+    void getReservationDetails(storedReservationId)
+      .then((details) => {
+        if (!active) return
+        if (details.id_viaje !== trip.id) {
+          throw new Error('La reserva guardada no corresponde a este viaje.')
+        }
+
+        const isPendingAndActive =
+          details.estado === 'pendiente' &&
+          Date.parse(details.bloqueado_hasta) > Date.now()
+        const isConfirmed = details.estado === 'confirmada'
+        if (isPendingAndActive || isConfirmed) {
+          const wasLeft = Boolean(
+            returnedFromHistory ||
+            sessionStorage.getItem(leftSelectionStorageKey(trip.id)),
+          )
+          setReservation(details)
+          setSelectedSeats(details.asientos_reservados.map((seat) => seat.num_asiento))
+          setTripType(details.tipo_viaje)
+          setReturnedReadOnly(wasLeft)
+          setSelectionNotice(false)
+          sessionStorage.removeItem(leftSelectionStorageKey(trip.id))
+          sessionStorage.removeItem(`seat-selection-active:${trip.id}`)
+          setNow(Date.now())
+          return
+        }
+
+        if (['vencida', 'cancelada'].includes(details.estado) ||
+            (details.estado === 'pendiente' && !isPendingAndActive)) {
+          sessionStorage.removeItem(reservationStorageKey(trip.id))
+          setReservation(null)
+          setSelectedSeats([])
+          setReturnedReadOnly(false)
+          setSelectionNotice(true)
+          setActionMessage(
+            'La reserva anterior venció o fue cancelada. Elige nuevamente entre los asientos que estén disponibles.',
+          )
+          onRetry()
+          return
+        }
+
+        throw new Error('No pudimos verificar el estado actual de esta reserva.')
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setRecoveryError(
+          reason instanceof Error
+            ? reason.message
+            : 'No pudimos sincronizar la reserva con el servidor.',
+        )
+        setReturnedReadOnly(true)
+      })
+      .finally(() => {
+        if (active) setRecoveryLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [trip?.id, recoveryKey, returnedFromHistory, onRetry])
+
+  useEffect(() => {
+    if (!trip) return
+    const tripId = trip.id
+
+    function recordLeavingSelection() {
+      if (selectedSeats.length || reservation) {
+        sessionStorage.setItem(leftSelectionStorageKey(tripId), '1')
+      }
+    }
+
+    window.addEventListener('beforeunload', recordLeavingSelection)
+    return () => window.removeEventListener('beforeunload', recordLeavingSelection)
+  }, [trip, selectedSeats.length, reservation])
+
   const seats = trip?.asientos ?? []
   const selectedSeatCount = selectedSeats.length
   const seatPrice = trip
@@ -179,32 +292,44 @@ export default function ReservationView({
   const availableCount = seats.filter((seat) => seatState(seat) === 'available').length
   const sortedSelection = [...selectedSeats].sort((first, second) => first - second)
   const heldSeats = reservation ? sortedSelection : []
-  const expiry = reservation ? new Date(reservation.bloqueado_hasta).getTime() : 0
-  const secondsRemaining = reservation
+  const expiry = reservation?.estado === 'pendiente'
+    ? new Date(reservation.bloqueado_hasta).getTime()
+    : 0
+  const secondsRemaining = reservation?.estado === 'pendiente'
     ? Math.max(0, Math.ceil((expiry - now) / 1000))
     : 0
 
   useEffect(() => {
-    if (!reservation) return
+    if (reservation?.estado !== 'pendiente') return
     const interval = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(interval)
   }, [reservation])
 
   useEffect(() => {
-    if (!reservation || secondsRemaining > 0) return
+    if (reservation?.estado !== 'pendiente' || secondsRemaining > 0) return
+    if (trip) {
+      sessionStorage.removeItem(reservationStorageKey(trip.id))
+      sessionStorage.removeItem(`seat-selection-active:${trip.id}`)
+    }
     setReservation(null)
     setSelectedSeats([])
+    setReturnedReadOnly(false)
+    setSelectionNotice(true)
     setActionMessage('El tiempo de bloqueo terminó y los asientos se liberaron.')
     onRetry()
-  }, [reservation, secondsRemaining, onRetry])
+  }, [reservation, secondsRemaining, onRetry, trip])
 
   function toggleSeat(seatNumber: number) {
-    if (reservation || submitting) return
-    setSelectedSeats((current) =>
-      current.includes(seatNumber)
-        ? current.filter((number) => number !== seatNumber)
-        : [...current, seatNumber],
-    )
+    if (reservation || submitting || recoveryLoading || recoveryError || returnedReadOnly) return
+    const nextSeats = selectedSeats.includes(seatNumber)
+      ? selectedSeats.filter((number) => number !== seatNumber)
+      : [...selectedSeats, seatNumber]
+    setSelectedSeats(nextSeats)
+    if (trip) {
+      const activeKey = `seat-selection-active:${trip.id}`
+      if (nextSeats.length) sessionStorage.setItem(activeKey, '1')
+      else sessionStorage.removeItem(activeKey)
+    }
   }
 
   function updatePassenger(field: keyof PassengerDetails, value: string) {
@@ -247,6 +372,8 @@ export default function ReservationView({
         throw new Error('La API creó una reserva sin informar el vencimiento del bloqueo.')
       }
       setReservation(created)
+      sessionStorage.setItem(reservationStorageKey(trip.id), created.id_reserva)
+      sessionStorage.removeItem(`seat-selection-active:${trip.id}`)
       setNow(Date.now())
       setActionMessage('Asientos bloqueados. Completa el pago antes de que venza el plazo.')
       onRetry()
@@ -270,8 +397,13 @@ export default function ReservationView({
     setActionError(null)
     try {
       await cancelReservation(reservation.id_reserva)
+      if (trip) {
+        sessionStorage.removeItem(reservationStorageKey(trip.id))
+        sessionStorage.removeItem(`seat-selection-active:${trip.id}`)
+      }
       setReservation(null)
       setSelectedSeats([])
+      setReturnedReadOnly(false)
       setActionMessage('Reserva cancelada y asientos liberados.')
       onRetry()
       return true
@@ -319,6 +451,10 @@ export default function ReservationView({
     onBack()
   }
 
+  const selectionLocked = Boolean(
+    reservation || recoveryLoading || recoveryError || returnedReadOnly || submitting,
+  )
+
   return (
     <section className="reservation-page">
       <div className="reservation-container">
@@ -362,6 +498,43 @@ export default function ReservationView({
           </div>
         )}
 
+        {recoveryLoading && (
+          <div className="notice" role="status" aria-busy="true">
+            <span className="notice-icon"><RotateCw size={18} aria-hidden="true" /></span>
+            <div className="notice-copy">
+              <strong>Sincronizando tu selección</strong>
+              <p>Comprobando el estado del viaje y la reserva con el servidor.</p>
+            </div>
+          </div>
+        )}
+
+        {!recoveryLoading && recoveryError && (
+          <div className="notice notice-error" role="alert">
+            <span className="notice-icon"><AlertCircle size={20} aria-hidden="true" /></span>
+            <div className="notice-copy">
+              <strong>No pudimos verificar esta reserva.</strong>
+              <p>{recoveryError} Los asientos permanecen en modo de solo lectura hasta sincronizar.</p>
+            </div>
+            <button className="retry-button" onClick={onRetry} type="button">
+              <RotateCw size={13} aria-hidden="true" />
+              Reintentar
+            </button>
+          </div>
+        )}
+
+        {!recoveryLoading && !recoveryError && selectionNotice && (
+          <div className="notice notice-payment-warning" role="status">
+            <span className="notice-icon"><AlertCircle size={20} aria-hidden="true" /></span>
+            <div className="notice-copy">
+              <strong>La selección anterior ya no se puede continuar.</strong>
+              <p>
+                Al salir de esta vista, una selección sin reserva se descarta. Inicia una selección nueva;
+                el mapa ya muestra los asientos bloqueados u ocupados por el servidor.
+              </p>
+            </div>
+          </div>
+        )}
+
         {!loading && !error && trip && (
           <>
             <div className="reservation-trip-summary">
@@ -392,7 +565,7 @@ export default function ReservationView({
 
                 <fieldset
                   className="trip-type-options"
-                  disabled={Boolean(reservation) || submitting}
+                  disabled={selectionLocked}
                 >
                   <legend>Tipo de viaje</legend>
                   <label className={tripType === 'ida' ? 'trip-type-option selected' : 'trip-type-option'}>
@@ -431,7 +604,7 @@ export default function ReservationView({
                     seats={seats}
                     selectedSeats={selectedSeats}
                     heldSeats={heldSeats}
-                    disabled={Boolean(reservation) || submitting}
+                    disabled={selectionLocked}
                     onToggle={toggleSeat}
                   />
                 ) : (
@@ -465,11 +638,20 @@ export default function ReservationView({
 
                 {reservation ? (
                   <div className="reservation-hold" role="status" aria-live="polite">
-                    <strong>Bloqueo activo</strong>
-                    <span>
-                      Tiempo restante: {Math.floor(secondsRemaining / 60)}:
-                      {String(secondsRemaining % 60).padStart(2, '0')}
-                    </span>
+                    <strong>
+                      {reservation.estado === 'confirmada' ? 'Reserva confirmada' : 'Bloqueo activo'}
+                    </strong>
+                    {reservation.estado === 'pendiente' && (
+                      <span>
+                        Tiempo restante: {Math.floor(secondsRemaining / 60)}:
+                        {String(secondsRemaining % 60).padStart(2, '0')}
+                      </span>
+                    )}
+                    {returnedReadOnly && (
+                      <span>
+                        Esta reserva es de solo lectura porque ya saliste de la selección de asientos.
+                      </span>
+                    )}
                     <div className="reservation-passenger-details">
                       <strong>Datos del pasajero</strong>
                       <dl>
@@ -491,23 +673,27 @@ export default function ReservationView({
                         </div>
                       </dl>
                     </div>
-                    <button
-                      className="reservation-confirm reservation-pay"
-                      type="button"
-                      disabled={paying || cancelling || secondsRemaining === 0}
-                      onClick={() => void handleWebpayPayment()}
-                    >
-                      <CreditCard size={14} aria-hidden="true" />
-                      {paying ? 'Conectando con Webpay…' : 'Pagar con Webpay (pruebas)'}
-                    </button>
-                    <button
-                      className="reservation-cancel"
-                      type="button"
-                      disabled={cancelling || paying}
-                      onClick={() => void handleCancel()}
-                    >
-                      {cancelling ? 'Liberando…' : 'Cancelar y liberar asientos'}
-                    </button>
+                    {reservation.estado === 'pendiente' && (
+                      <>
+                        <button
+                          className="reservation-confirm reservation-pay"
+                          type="button"
+                          disabled={paying || cancelling || secondsRemaining === 0 || recoveryError !== null}
+                          onClick={() => void handleWebpayPayment()}
+                        >
+                          <CreditCard size={14} aria-hidden="true" />
+                          {paying ? 'Conectando con Webpay…' : 'Pagar con Webpay (pruebas)'}
+                        </button>
+                        <button
+                          className="reservation-cancel"
+                          type="button"
+                          disabled={cancelling || paying || recoveryError !== null}
+                          onClick={() => void handleCancel()}
+                        >
+                          {cancelling ? 'Liberando…' : 'Cancelar y liberar asientos'}
+                        </button>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <form className="reservation-form" onSubmit={(event) => void handleReservation(event)}>
@@ -596,6 +782,9 @@ export default function ReservationView({
                       type="submit"
                       disabled={
                         submitting ||
+                        recoveryLoading ||
+                        recoveryError !== null ||
+                        returnedReadOnly ||
                         profileLoading ||
                         profileLoadError ||
                         selectedSeats.length === 0 ||

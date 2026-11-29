@@ -66,6 +66,8 @@ class ReservaReadSerializer(serializers.Serializer):
         required=False,
     )
     bloqueado_hasta = serializers.DateTimeField(required=False, allow_null=True)
+    monto_pagado = serializers.SerializerMethodField()
+    fecha_pago = serializers.SerializerMethodField()
 
     def get_id_reserva(self, reserva) -> str:
         return str(reserva['_id'])
@@ -81,3 +83,14 @@ class ReservaReadSerializer(serializers.Serializer):
         if viaje is None:
             return None
         return str(viaje['id_viaje_reservado'])
+
+    def get_monto_pagado(self, reserva) -> int | None:
+        if reserva.get('estado') != 'confirmada':
+            return None
+        amount = (reserva.get('pago_webpay') or {}).get('amount')
+        return amount if isinstance(amount, int) else None
+
+    def get_fecha_pago(self, reserva):
+        if reserva.get('estado') != 'confirmada':
+            return None
+        return (reserva.get('pago_webpay') or {}).get('fecha_confirmacion')

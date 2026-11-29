@@ -5,8 +5,8 @@ export default function HeroSection() {
     <section className="hero-section" id="inicio">
       <p className="hero-kicker">MiTransporte presenta</p>
       <h1>
-        Tu viaje al concierto,
-        <span> sin complicaciones.</span>
+        Viaja a tu concierto
+        <span> sin complicaciones!</span>
       </h1>
       <p className="hero-description">
         Encuentra tu próximo viaje, asegura tu asiento y disfruta el camino
