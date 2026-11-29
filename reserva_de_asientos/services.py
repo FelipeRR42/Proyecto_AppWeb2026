@@ -22,6 +22,13 @@ def liberar_bloqueos_vencidos(db, ahora=None, viaje_id=None):
         reservas_query['viaje_reservado.id_viaje_reservado'] = viaje_id
 
     db.reservas.update_many(
+        {
+            **reservas_query,
+            'pago_webpay.estado': {'$in': ['iniciada', 'confirmando']},
+        },
+        {'$set': {'pago_webpay.estado': 'vencida'}},
+    )
+    db.reservas.update_many(
         reservas_query,
         {'$set': {'estado': 'vencida'}},
     )

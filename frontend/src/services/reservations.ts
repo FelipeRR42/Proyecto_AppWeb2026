@@ -15,6 +15,11 @@ export type Reservation = {
   bloqueado_hasta: string
 }
 
+export type WebpayPayment = {
+  token: string
+  url: string
+}
+
 async function authenticatedFetch(path: string, init: RequestInit): Promise<Response> {
   const send = async () => {
     const headers = new Headers(init.headers)
@@ -109,6 +114,24 @@ export async function createReservation(payload: {
     estado: response.estado,
     bloqueado_hasta: response.bloqueado_hasta,
   }
+}
+
+export async function initiateWebpayPayment(reservationId: string): Promise<WebpayPayment> {
+  const response = await postJson(
+    `/reservas/${encodeURIComponent(reservationId)}/pago/webpay/`,
+    {},
+  )
+  if (
+    typeof response !== 'object' ||
+    response === null ||
+    !('token' in response) ||
+    typeof response.token !== 'string' ||
+    !('url' in response) ||
+    typeof response.url !== 'string'
+  ) {
+    throw new Error('La API devolvió una respuesta de pago con un formato inesperado.')
+  }
+  return { token: response.token, url: response.url }
 }
 
 export async function cancelReservation(reservationId: string): Promise<void> {

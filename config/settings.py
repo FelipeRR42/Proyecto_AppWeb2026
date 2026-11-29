@@ -66,23 +66,27 @@ CORS_ALLOWED_ORIGINS = [
 ]
 CORS_ALLOW_CREDENTIALS = True
 
-_default_csrf_trusted_origins = [
-    'https://proyecto-app-web2026.vercel.app',
-]
-if DEBUG:
-    _default_csrf_trusted_origins.extend([
-        'http://localhost:5173',
-        'http://127.0.0.1:5173',
-        'http://192.168.56.1:5173',
-    ])
-CSRF_TRUSTED_ORIGINS = [
+_configured_csrf_trusted_origins = [
     origin.strip()
     for origin in config(
         'CSRF_TRUSTED_ORIGINS',
-        default=','.join(_default_csrf_trusted_origins),
+        default='',
     ).split(',')
     if origin.strip()
 ]
+_local_csrf_trusted_origins = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5174',
+    'http://192.168.56.1:5173',
+]
+_default_csrf_trusted_origins = ['https://proyecto-app-web2026.vercel.app']
+if DEBUG or any(origin in _configured_csrf_trusted_origins for origin in _local_csrf_trusted_origins):
+    _default_csrf_trusted_origins.extend(_local_csrf_trusted_origins)
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(
+    _configured_csrf_trusted_origins + _default_csrf_trusted_origins
+))
 
 JWT_SIGNING_KEY = config('JWT_SIGNING_KEY', default=SECRET_KEY)
 JWT_ACCESS_COOKIE_NAME = 'access_token'
@@ -145,6 +149,12 @@ DATABASES = {
 # MongoDB Atlas Configuration
 MONGO_URI = config('MONGODB_URI', default=config('MONGO_URI', default=''))
 MONGO_DB_NAME = config('MONGODB_DB_NAME', default=config('MONGO_DB_NAME', default='transporte_conciertos'))
+
+WEBPAY_RETURN_URL = config('WEBPAY_RETURN_URL', default='')
+WEBPAY_FRONTEND_URL = config(
+    'WEBPAY_FRONTEND_URL',
+    default='http://localhost:5173/viajes',
+)
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators

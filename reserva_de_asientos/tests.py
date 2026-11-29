@@ -372,8 +372,8 @@ class LiberarBloqueosTests(SimpleTestCase):
         db = SimpleNamespace(viajes=MagicMock(), reservas=MagicMock())
         ahora = datetime(2026, 11, 3, 12, tzinfo=timezone.utc)
         actualizaciones = []
-        db.reservas.update_many.side_effect = lambda *args, **kwargs: actualizaciones.append(
-            'reservas'
+        db.reservas.update_many.side_effect = lambda query, update: actualizaciones.append(
+            'pago' if 'pago_webpay.estado' in query else 'reservas'
         )
         db.viajes.update_many.side_effect = lambda *args, **kwargs: actualizaciones.append(
             'viajes'
@@ -381,7 +381,7 @@ class LiberarBloqueosTests(SimpleTestCase):
 
         liberar_bloqueos_vencidos(db, ahora=ahora)
 
-        self.assertEqual(actualizaciones, ['reservas', 'viajes'])
+        self.assertEqual(actualizaciones, ['pago', 'reservas', 'viajes'])
         viajes_query, viajes_update = db.viajes.update_many.call_args.args
         self.assertEqual(
             viajes_query['asientos']['$elemMatch']['bloqueado_hasta']['$lte'],
@@ -399,3 +399,9 @@ class LiberarBloqueosTests(SimpleTestCase):
             db.reservas.update_many.call_args.args[1]['$set']['estado'],
             'vencida',
         )
+        payment_query, payment_update = db.reservas.update_many.call_args_list[0].args
+        self.assertEqual(
+            payment_query['pago_webpay.estado']['$in'],
+            ['iniciada', 'confirmando'],
+        )
+        self.assertEqual(payment_update['$set']['pago_webpay.estado'], 'vencida')
