@@ -6,6 +6,7 @@ from bson import ObjectId
 from django.test import SimpleTestCase
 from pymongo.errors import PyMongoError
 from rest_framework.test import APIClient
+from reserva_de_asientos.serializers import ReservaReadSerializer
 from reserva_de_asientos.services import liberar_bloqueos_vencidos
 
 class ReservaApiTests(SimpleTestCase):
@@ -59,6 +60,24 @@ class ReservaApiTests(SimpleTestCase):
             'asientos': [1],
             'direccion_retorno': None,
         }
+
+    def test_reserva_confirmada_expone_solo_monto_y_fecha_de_pago(self):
+        confirmation_date = datetime(2026, 11, 2, 12, tzinfo=timezone.utc)
+        reservation = {
+            **self.reserva,
+            'estado': 'confirmada',
+            'pago_webpay': {
+                'amount': 18000,
+                'fecha_confirmacion': confirmation_date,
+                'codigo_autorizacion': 'secreto',
+            },
+        }
+
+        data = ReservaReadSerializer(reservation).data
+
+        self.assertEqual(data['monto_pagado'], 18000)
+        self.assertEqual(data['fecha_pago'], confirmation_date)
+        self.assertNotIn('pago_webpay', data)
 
     @patch('reserva_de_asientos.views.get_mongo_db')
     def test_listar_devuelve_reservas_de_mongo_con_object_ids(self, get_mongo_db):
