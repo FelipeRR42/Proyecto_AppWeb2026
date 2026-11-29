@@ -19,6 +19,39 @@ const EMPTY_FILTERS: TripFilters = {
   orden: 'fecha',
 }
 
+const PAYMENT_RESULTS: Record<string, { title: string; message: string; style: string }> = {
+  aprobado: {
+    title: 'Pago aprobado',
+    message: 'Tu reserva quedó confirmada.',
+    style: 'notice-payment-success',
+  },
+  rechazado: {
+    title: 'Pago rechazado',
+    message: 'Webpay no autorizó el pago. Si el bloqueo sigue vigente, puedes volver a intentarlo.',
+    style: 'notice-error',
+  },
+  cancelado: {
+    title: 'Pago cancelado',
+    message: 'No se confirmó ningún cobro. Si el bloqueo sigue vigente, puedes volver a intentarlo.',
+    style: 'notice-payment-warning',
+  },
+  vencido: {
+    title: 'El tiempo de reserva venció',
+    message: 'Los asientos ya no están bloqueados. Selecciónalos nuevamente para continuar.',
+    style: 'notice-payment-warning',
+  },
+  procesando: {
+    title: 'Estamos comprobando tu pago',
+    message: 'Actualiza la lista en unos momentos para revisar el estado de la reserva.',
+    style: 'notice-payment-warning',
+  },
+  error: {
+    title: 'No pudimos comprobar el pago',
+    message: 'Revisa el estado de tu reserva antes de volver a intentar pagar.',
+    style: 'notice-error',
+  },
+}
+
 export default function TripsSection({ onChooseSeat, reloadKey }: TripsSectionProps) {
   const [draftFilters, setDraftFilters] = useState<TripFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<TripFilters>(EMPTY_FILTERS)
@@ -29,6 +62,18 @@ export default function TripsSection({ onChooseSeat, reloadKey }: TripsSectionPr
   const [error, setError] = useState<string | null>(null)
   const [filterError, setFilterError] = useState<string | null>(null)
   const [requestKey, setRequestKey] = useState(0)
+  const [paymentResult, setPaymentResult] = useState(() => {
+    const result = new URLSearchParams(window.location.search).get('pago')
+    return result && result in PAYMENT_RESULTS ? result : null
+  })
+
+  useEffect(() => {
+    if (!paymentResult) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('pago')
+    url.searchParams.delete('reserva')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+  }, [paymentResult])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -246,6 +291,22 @@ export default function TripsSection({ onChooseSeat, reloadKey }: TripsSectionPr
       </aside>
 
       <div className="results-panel">
+        {paymentResult && (
+          <div className={`notice ${PAYMENT_RESULTS[paymentResult].style}`} role="status">
+            <div className="notice-copy">
+              <strong>{PAYMENT_RESULTS[paymentResult].title}</strong>
+              <p>{PAYMENT_RESULTS[paymentResult].message}</p>
+            </div>
+            <button
+              className="clear-filters"
+              type="button"
+              onClick={() => setPaymentResult(null)}
+              aria-label="Cerrar aviso de pago"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className="results-heading">
           <p aria-live="polite">
             {loading ? 'Buscando viajes…' : `${trips.length} ${trips.length === 1 ? 'viaje encontrado' : 'viajes encontrados'}`}

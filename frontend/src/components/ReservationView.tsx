@@ -7,12 +7,14 @@ import {
   CalendarDays,
   Check,
   Clock3,
+  CreditCard,
   MapPin,
   RotateCw,
 } from 'lucide-react'
 import {
   cancelReservation,
   createReservation,
+  initiateWebpayPayment,
   type PassengerDetails,
   type Reservation,
 } from '../services/reservations'
@@ -134,6 +136,7 @@ export default function ReservationView({
   const [reservation, setReservation] = useState<Reservation | null>(null)
   const [now, setNow] = useState(Date.now())
   const [submitting, setSubmitting] = useState(false)
+  const [paying, setPaying] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
@@ -281,6 +284,34 @@ export default function ReservationView({
       return false
     } finally {
       setCancelling(false)
+    }
+  }
+
+  async function handleWebpayPayment() {
+    if (!reservation || paying) return
+    setPaying(true)
+    setActionError(null)
+    setActionMessage(null)
+    try {
+      const payment = await initiateWebpayPayment(reservation.id_reserva)
+      const form = document.createElement('form')
+      form.method = 'POST'
+      form.action = payment.url
+      form.style.display = 'none'
+      const tokenInput = document.createElement('input')
+      tokenInput.type = 'hidden'
+      tokenInput.name = 'token_ws'
+      tokenInput.value = payment.token
+      form.append(tokenInput)
+      document.body.append(form)
+      form.submit()
+    } catch (reason) {
+      setActionError(
+        reason instanceof Error
+          ? reason.message
+          : 'No se pudo iniciar el pago con Webpay.',
+      )
+      setPaying(false)
     }
   }
 
@@ -461,9 +492,18 @@ export default function ReservationView({
                       </dl>
                     </div>
                     <button
+                      className="reservation-confirm reservation-pay"
+                      type="button"
+                      disabled={paying || cancelling || secondsRemaining === 0}
+                      onClick={() => void handleWebpayPayment()}
+                    >
+                      <CreditCard size={14} aria-hidden="true" />
+                      {paying ? 'Conectando con Webpay…' : 'Pagar con Webpay (pruebas)'}
+                    </button>
+                    <button
                       className="reservation-cancel"
                       type="button"
-                      disabled={cancelling}
+                      disabled={cancelling || paying}
                       onClick={() => void handleCancel()}
                     >
                       {cancelling ? 'Liberando…' : 'Cancelar y liberar asientos'}
@@ -571,7 +611,7 @@ export default function ReservationView({
                           : 'Crear cuenta o iniciar sesión y reservar'}
                     </button>
                     <p className="reservation-api-note">
-                      Al confirmar, tus asientos quedan bloqueados por 5 minutos. No se realizará ningún cobro.
+                      Tus asientos quedan bloqueados por 5 minutos. Completa el pago en Webpay antes de que venza el plazo.
                     </p>
                   </form>
                 )}
