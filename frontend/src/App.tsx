@@ -10,6 +10,7 @@ import SiteHeader from './components/SiteHeader'
 import TripsSection from './components/TripsSection'
 import { getTripById } from './services/trips'
 import type { Trip } from './types/trip'
+import AdminPanel from './components/AdminPanel'
 
 export default function App() {
   const [reloadKey, setReloadKey] = useState(0)
@@ -65,6 +66,7 @@ export default function App() {
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
   if (pathname === '/login') return <LoginPage />
   if (pathname === '/registro') return <RegisterPage />
+  if (pathname === '/admin') return <AdminPanel />
 
   return (
     <>

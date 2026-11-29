@@ -20,7 +20,7 @@ export type WebpayPayment = {
   url: string
 }
 
-async function authenticatedFetch(path: string, init: RequestInit): Promise<Response> {
+export async function authenticatedFetch(path: string, init: RequestInit): Promise<Response> {
   const send = async () => {
     const headers = new Headers(init.headers)
     if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(init.method?.toUpperCase() ?? 'GET')) {
