@@ -3,8 +3,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from bson import ObjectId
-from django.test import SimpleTestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, override_settings
+from pymongo.errors import PyMongoError
 from rest_framework.test import APIClient
+
+from .cloudinary_service import CloudinaryConfigError, delete_trip_image, upload_trip_image
+from .serializers import ViajeReadSerializer
 
 
 class ViajeApiTests(SimpleTestCase):
@@ -227,6 +232,135 @@ class ViajeApiTests(SimpleTestCase):
 		self.assertEqual(documento['patente_vehiculo'], self.vehiculo_id)
 		self.assertEqual(len(documento['asientos']), 2)
 
+	@patch('viajes.views.upload_trip_image')
+	@patch('viajes.views.get_mongo_db')
+	def test_crear_viaje_acepta_imagen_y_cupos_limitados(self, get_mongo_db, upload_trip_image_mock):
+		self._autenticar()
+		self.database.vehiculos.find_one.return_value = self.vehiculo
+		self.collection.insert_one.return_value = SimpleNamespace(inserted_id=self.viaje_id)
+		self.collection.find_one.return_value = {
+			**self.viaje,
+			'imagen_promocional': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+			'imagen_promocional_public_id': 'viajes/poster',
+		}
+		upload_trip_image_mock.return_value = {
+			'url': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+			'public_id': 'viajes/poster',
+		}
+		get_mongo_db.return_value = self.database
+		payload = {
+			**self._payload(),
+			'cupos_disponibles': '1',
+			'imagen_promocional': SimpleUploadedFile(
+				'poster.png',
+				b'\x89PNG\r\n\x1a\nimage-data',
+				content_type='image/png',
+			),
+		}
+
+		response = self.client.post('/api/viajes/', payload, format='multipart')
+
+		documento = self.collection.insert_one.call_args.args[0]
+		self.assertEqual(response.status_code, 201)
+		self.assertEqual(len(documento['asientos']), 1)
+		self.assertEqual(
+			documento['imagen_promocional'],
+			'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+		)
+		self.assertEqual(documento['imagen_promocional_public_id'], 'viajes/poster')
+		self.assertEqual(
+			response.data['imagen_promocional'],
+			'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+		)
+		upload_trip_image_mock.assert_called_once()
+
+	@patch('viajes.views.delete_trip_image')
+	@patch('viajes.views.upload_trip_image')
+	@patch('viajes.views.get_mongo_db')
+	def test_crear_viaje_limpia_cloudinary_si_falla_insert(self, get_mongo_db, upload_mock, delete_mock):
+		self._autenticar()
+		self.database.vehiculos.find_one.return_value = self.vehiculo
+		self.collection.insert_one.side_effect = PyMongoError('mongo down')
+		upload_mock.return_value = {
+			'url': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+			'public_id': 'viajes/poster',
+		}
+		get_mongo_db.return_value = self.database
+		payload = {
+			**self._payload(),
+			'imagen_promocional': SimpleUploadedFile(
+				'poster.png',
+				b'\x89PNG\r\n\x1a\nimage-data',
+				content_type='image/png',
+			),
+		}
+
+		response = self.client.post('/api/viajes/', payload, format='multipart')
+
+		self.assertEqual(response.status_code, 500)
+		delete_mock.assert_called_once_with('viajes/poster')
+
+	@patch('viajes.views.upload_trip_image')
+	@patch('viajes.views.get_mongo_db')
+	def test_crear_viaje_devuelve_503_si_falta_configurar_cloudinary(self, get_mongo_db, upload_mock):
+		self._autenticar()
+		self.database.vehiculos.find_one.return_value = self.vehiculo
+		upload_mock.side_effect = CloudinaryConfigError('Configura CLOUDINARY_URL')
+		get_mongo_db.return_value = self.database
+		payload = {
+			**self._payload(),
+			'imagen_promocional': SimpleUploadedFile(
+				'poster.png',
+				b'\x89PNG\r\n\x1a\nimage-data',
+				content_type='image/png',
+			),
+		}
+
+		response = self.client.post('/api/viajes/', payload, format='multipart')
+
+		self.assertEqual(response.status_code, 503)
+		self.collection.insert_one.assert_not_called()
+
+	@patch('viajes.views.get_mongo_db')
+	def test_crear_viaje_rechaza_cupos_superiores_a_capacidad(self, get_mongo_db):
+		self._autenticar()
+		self.database.vehiculos.find_one.return_value = self.vehiculo
+		get_mongo_db.return_value = self.database
+
+		response = self.client.post(
+			'/api/viajes/',
+			{**self._payload(), 'cupos_disponibles': 3},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn('cupos_disponibles', response.data)
+		self.collection.insert_one.assert_not_called()
+
+	def test_imagen_promocional_valida_tipo_real_y_largo_maximo(self):
+		invalid_image = SimpleUploadedFile(
+			'poster.png',
+			b'not-an-image',
+			content_type='image/png',
+		)
+		oversized = SimpleUploadedFile(
+			'poster.png',
+			b'\x89PNG\r\n\x1a\n' + (b'x' * (5 * 1024 * 1024)),
+			content_type='image/png',
+		)
+		base = self._payload()
+		self._autenticar()
+		invalid = self.client.post('/api/viajes/', {
+			**base,
+			'imagen_promocional': invalid_image,
+		}, format='multipart')
+		too_large = self.client.post('/api/viajes/', {
+			**base,
+			'imagen_promocional': oversized,
+		}, format='multipart')
+		self.assertEqual(invalid.status_code, 400)
+		self.assertEqual(too_large.status_code, 400)
+
 	@patch('viajes.views.get_mongo_db')
 	def test_crear_viaje_rechaza_vehiculo_inexistente(self, get_mongo_db):
 		self._autenticar()
@@ -266,6 +400,53 @@ class ViajeApiTests(SimpleTestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.collection.update_one.call_args.args[1]['$set']['titulo'], 'Concierto actualizado')
 
+	@patch('viajes.views.delete_trip_image')
+	@patch('viajes.views.upload_trip_image')
+	@patch('viajes.views.get_mongo_db')
+	def test_patch_actualiza_imagen_y_elimina_anterior_en_cloudinary(self, get_mongo_db, upload_mock, delete_mock):
+		self._autenticar()
+		viaje_con_imagen = {
+			**self.viaje,
+			'imagen_promocional': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/old.png',
+			'imagen_promocional_public_id': 'viajes/old',
+		}
+		viaje_actualizado = {
+			**self.viaje,
+			'titulo': 'Concierto actualizado',
+			'imagen_promocional': 'https://res.cloudinary.com/demo/image/upload/v2/viajes/new.png',
+			'imagen_promocional_public_id': 'viajes/new',
+		}
+		self.collection.find_one.side_effect = [viaje_con_imagen, viaje_actualizado]
+		self.database.vehiculos.find_one.side_effect = [self.vehiculo, self.vehiculo]
+		upload_mock.return_value = {
+			'url': 'https://res.cloudinary.com/demo/image/upload/v2/viajes/new.png',
+			'public_id': 'viajes/new',
+		}
+		get_mongo_db.return_value = self.database
+
+		response = self.client.patch(
+			f'/api/viajes/{self.viaje_id}/',
+			{
+				'titulo': 'Concierto actualizado',
+				'imagen_promocional': SimpleUploadedFile(
+					'new.png',
+					b'\x89PNG\r\n\x1a\nnew-image-data',
+					content_type='image/png',
+				),
+			},
+			format='multipart',
+		)
+
+		self.assertEqual(response.status_code, 200)
+		update_doc = self.collection.update_one.call_args.args[1]['$set']
+		self.assertEqual(update_doc['titulo'], 'Concierto actualizado')
+		self.assertEqual(
+			update_doc['imagen_promocional'],
+			'https://res.cloudinary.com/demo/image/upload/v2/viajes/new.png',
+		)
+		self.assertEqual(update_doc['imagen_promocional_public_id'], 'viajes/new')
+		delete_mock.assert_called_once_with('viajes/old')
+
 	@patch('viajes.views.get_mongo_db')
 	def test_eliminar_viaje_con_reservas_devuelve_409(self, get_mongo_db):
 		self._autenticar()
@@ -278,10 +459,15 @@ class ViajeApiTests(SimpleTestCase):
 		self.assertEqual(response.status_code, 409)
 		self.collection.delete_one.assert_not_called()
 
+	@patch('viajes.views.delete_trip_image')
 	@patch('viajes.views.get_mongo_db')
-	def test_eliminar_viaje_sin_reservas_devuelve_204(self, get_mongo_db):
+	def test_eliminar_viaje_sin_reservas_devuelve_204_y_limpia_cloudinary(self, get_mongo_db, delete_mock):
 		self._autenticar()
-		self.collection.find_one.return_value = self.viaje
+		self.collection.find_one.return_value = {
+			**self.viaje,
+			'imagen_promocional': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+			'imagen_promocional_public_id': 'viajes/poster',
+		}
 		self.database.reservas.find_one.return_value = None
 		get_mongo_db.return_value = self.database
 
@@ -289,6 +475,77 @@ class ViajeApiTests(SimpleTestCase):
 
 		self.assertEqual(response.status_code, 204)
 		self.collection.delete_one.assert_called_once_with({'_id': self.viaje_id})
+		delete_mock.assert_called_once_with('viajes/poster')
+
+	def test_serializer_soporta_url_cloudinary_y_gridfs_heredado(self):
+		legacy_id = ObjectId()
+		cloud_data = ViajeReadSerializer({
+			**self.viaje,
+			'imagen_promocional': 'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+		}).data
+		legacy_data = ViajeReadSerializer({
+			**self.viaje,
+			'imagen_promocional': legacy_id,
+		}).data
+
+		self.assertEqual(
+			cloud_data['imagen_promocional'],
+			'https://res.cloudinary.com/demo/image/upload/v1/viajes/poster.png',
+		)
+		self.assertEqual(
+			legacy_data['imagen_promocional'],
+			f'/api/viajes/imagenes/{legacy_id}/',
+		)
+
+
+class CloudinaryServiceTests(SimpleTestCase):
+	@override_settings(
+		CLOUDINARY_URL='cloudinary://123456:secret_abc@mi_cloud',
+		CLOUDINARY_FOLDER='conciertos',
+	)
+	@patch('viajes.cloudinary_service.cloudinary.uploader.destroy')
+	@patch('viajes.cloudinary_service.cloudinary.uploader.upload')
+	def test_upload_y_delete_usan_credenciales_de_cloudinary_url(self, upload_mock, destroy_mock):
+		upload_mock.return_value = {
+			'secure_url': 'https://res.cloudinary.com/mi_cloud/image/upload/v1/conciertos/a.png',
+			'public_id': 'conciertos/a',
+		}
+		image = SimpleUploadedFile('a.png', b'\x89PNG\r\n\x1a\ndata', content_type='image/png')
+
+		result = upload_trip_image(image)
+		delete_trip_image('conciertos/a')
+
+		self.assertEqual(result, {
+			'url': 'https://res.cloudinary.com/mi_cloud/image/upload/v1/conciertos/a.png',
+			'public_id': 'conciertos/a',
+		})
+		upload_mock.assert_called_once_with(
+			image,
+			folder='conciertos',
+			resource_type='image',
+			cloud_name='mi_cloud',
+			api_key='123456',
+			api_secret='secret_abc',
+		)
+		destroy_mock.assert_called_once_with(
+			'conciertos/a',
+			resource_type='image',
+			invalidate=True,
+			cloud_name='mi_cloud',
+			api_key='123456',
+			api_secret='secret_abc',
+		)
+
+	@override_settings(
+		CLOUDINARY_URL='',
+		CLOUDINARY_CLOUD_NAME='',
+		CLOUDINARY_API_KEY='',
+		CLOUDINARY_API_SECRET='',
+	)
+	def test_upload_lanza_error_si_no_hay_credenciales(self):
+		image = SimpleUploadedFile('a.png', b'\x89PNG\r\n\x1a\ndata', content_type='image/png')
+		with self.assertRaises(CloudinaryConfigError):
+			upload_trip_image(image)
 
 
 class VehiculoApiTests(SimpleTestCase):

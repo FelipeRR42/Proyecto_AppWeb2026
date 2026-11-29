@@ -13,6 +13,8 @@ const EMPTY_FILTERS: TripFilters = {
   cuposMinimos: '',
   orden: 'fecha',
 }
+const LOAD_ERROR_MESSAGE =
+  'No pudimos cargar los viajes. Comprueba tu conexión e inténtalo otra vez.'
 
 type HomeTripsSectionProps = {
   onChooseSeat: (tripId: string) => void
@@ -39,11 +41,8 @@ export default function HomeTripsSection({
         setTrips(await getUpcomingTrips(EMPTY_FILTERS, controller.signal))
       } catch (reason) {
         if (controller.signal.aborted) return
-        setError(
-          reason instanceof Error
-            ? reason.message
-            : 'Ocurrió un error inesperado al consultar la API.',
-        )
+        console.error('No se pudieron cargar los próximos viajes.', reason)
+        setError(LOAD_ERROR_MESSAGE)
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -56,7 +55,7 @@ export default function HomeTripsSection({
   return (
     <section className="trips-section" id="viajes">
       <div className="section-heading">
-        <div>
+        <div className="section-heading-copy">
           <p className="section-kicker">La próxima aventura empieza aquí</p>
           <h2>Próximos viajes</h2>
         </div>
@@ -82,8 +81,7 @@ export default function HomeTripsSection({
         <div className="notice notice-error" role="alert">
           <span className="notice-icon"><AlertCircle size={20} aria-hidden="true" /></span>
           <div className="notice-copy">
-            <strong>No pudimos cargar los viajes.</strong>
-            <p>{error} Comprueba tu conexión e inténtalo otra vez.</p>
+            <strong>{error}</strong>
           </div>
           <button
             className="retry-button"

@@ -12,11 +12,13 @@ export type Trip = {
   descripcion: string
   origen: string
   destino: string
+  direccion_destino?: string
   fecha_evento: string
   fecha_salida: string
   fecha_retorno: string
   precio_ida: number
   precio_ida_y_vuelta: number
+  imagen_promocional?: string | null
   estado: 'programado' | 'lleno' | 'finalizado' | 'cancelado'
   asientos?: TripSeat[]
 }
@@ -48,6 +50,9 @@ export function isTrip(value: unknown): value is Trip {
     typeof trip.fecha_retorno === 'string' &&
     typeof trip.precio_ida === 'number' &&
     typeof trip.precio_ida_y_vuelta === 'number' &&
+    (trip.imagen_promocional === undefined ||
+      trip.imagen_promocional === null ||
+      typeof trip.imagen_promocional === 'string') &&
     typeof trip.estado === 'string' &&
     ['programado', 'lleno', 'finalizado', 'cancelado'].includes(trip.estado) &&
     (trip.asientos === undefined ||

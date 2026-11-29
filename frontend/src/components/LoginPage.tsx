@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { BusFront } from 'lucide-react'
-import BackButton from './BackButton'
-import { login, saveSession } from '../services/auth'
+import { BusFront, Eye, EyeOff } from 'lucide-react'
+import { clearSession, login, logoutSession, saveSession } from '../services/auth'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -17,8 +17,17 @@ export default function LoginPage() {
     setLoading(true)
     try {
       const session = await login(normalizedEmail, password)
+      if (session.role !== 'pasajero') {
+        try {
+          await logoutSession()
+        } finally {
+          clearSession()
+        }
+        setError('Este acceso es exclusivo para pasajeros. Usa el portal de administración.')
+        return
+      }
       saveSession(session)
-      window.location.assign(session.role === 'administrador' ? '/admin/' : '/')
+      window.location.assign('/')
     } catch (loginError) {
       setError(
         loginError instanceof Error
@@ -33,7 +42,6 @@ export default function LoginPage() {
   return (
     <main className="login-page">
       <div className="login-content">
-        <BackButton />
         <a className="login-brand" href="/" aria-label="MiTransporte, inicio">
           <span className="login-brand-icon">
             <BusFront size={21} strokeWidth={2.2} aria-hidden="true" />
@@ -42,8 +50,10 @@ export default function LoginPage() {
         </a>
 
         <section className="login-card" aria-labelledby="login-title">
-          <h1 id="login-title">Bienvenido</h1>
-          <p className="login-intro">Ingresa a tu cuenta para reservar</p>
+          <h1 id="login-title">Bienvenido de vuelta</h1>
+          <p className="login-intro">
+            Ingresa para reservar y gestionar tus viajes a conciertos
+          </p>
           {new URLSearchParams(window.location.search).get('registered') === '1' && (
             <p className="login-success" role="status">
               Tu cuenta fue creada. Ya puedes iniciar sesión.
@@ -63,15 +73,25 @@ export default function LoginPage() {
             />
 
             <label htmlFor="login-password">Contraseña</label>
-            <input
-              autoComplete="current-password"
-              id="login-password"
-              name="password"
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-              type="password"
-              value={password}
-            />
+            <div className="password-field">
+              <input
+                autoComplete="current-password"
+                id="login-password"
+                name="password"
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="••••••••"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+              />
+              <button
+                className="password-toggle"
+                type="button"
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                onClick={() => setShowPassword((visible) => !visible)}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
 
             {error && (
               <p className="login-error" role="alert">
@@ -85,12 +105,9 @@ export default function LoginPage() {
           </form>
 
           <p className="login-register">
-            ¿No tienes cuenta? <a href="/registro">Regístrate</a>
+            ¿Aún no tienes cuenta? <a href="/registro">Regístrate aquí</a>
           </p>
-
-          <div className="login-admin-note">
-            Los administradores ingresan desde este mismo formulario.
-          </div>
+          <a className="login-back-link" href="/">← Volver al inicio</a>
         </section>
       </div>
     </main>
