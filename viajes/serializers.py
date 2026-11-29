@@ -130,5 +130,11 @@ class ViajeReadSerializer(serializers.Serializer):
         return str(vehiculo_id) if vehiculo_id else None
 
     def get_imagen_promocional(self, viaje) -> str | None:
-        image_id = viaje.get('imagen_promocional')
-        return f'/api/viajes/imagenes/{image_id}/' if image_id else None
+        image_value = viaje.get('imagen_promocional')
+        if not image_value:
+            return None
+        if isinstance(image_value, dict):
+            return image_value.get('url')
+        if isinstance(image_value, str) and image_value.startswith(('http://', 'https://')):
+            return image_value
+        return f'/api/viajes/imagenes/{image_value}/'

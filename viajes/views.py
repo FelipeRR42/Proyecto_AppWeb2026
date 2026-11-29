@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from config.mongo import get_mongo_db
 from reserva_de_asientos.services import liberar_bloqueos_vencidos
 from usuarios.permissions import IsAppAdministrator
+from .cloudinary_service import CloudinaryConfigError, delete_trip_image, upload_trip_image
 from .serializers import ViajeQuerySerializer, ViajeReadSerializer, ViajeWriteSerializer
 
 
@@ -35,6 +36,28 @@ def _error_servidor():
 		{'detail': 'Error interno al procesar la solicitud.'},
 		status=status.HTTP_500_INTERNAL_SERVER_ERROR,
 	)
+
+
+def _cleanup_cloudinary_image(public_id):
+	if not public_id:
+		return
+	try:
+		delete_trip_image(public_id)
+	except Exception:
+		logger.exception('No se pudo eliminar la imagen promocional en Cloudinary.')
+
+
+def _cleanup_previous_trip_image(db, viaje):
+	public_id = viaje.get('imagen_promocional_public_id')
+	if public_id:
+		_cleanup_cloudinary_image(public_id)
+		return
+	legacy_image_id = viaje.get('imagen_promocional')
+	if isinstance(legacy_image_id, ObjectId):
+		try:
+			GridFS(db).delete(legacy_image_id)
+		except PyMongoError:
+			logger.exception('No se pudo limpiar una imagen heredada en GridFS.')
 
 
 def _crear_documento(values, administrador, vehiculo, asientos=None):
@@ -199,6 +222,7 @@ class ViajeListCreateView(PublicReadAPIView):
 		serializer = ViajeWriteSerializer(data=request.data)
 		if not serializer.is_valid():
 			return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+		uploaded_public_id = None
 		try:
 			db = get_mongo_db()
 			values = dict(serializer.validated_data)
@@ -219,33 +243,23 @@ class ViajeListCreateView(PublicReadAPIView):
 				'nombre': profile.nombre_completo,
 			}
 			documento = _crear_documento(values, administrador, vehiculo)
-			image_id = None
 			if image is not None:
-				extension = image.name.rsplit('.', 1)[-1].lower()
-				content_type = 'image/jpeg' if extension in ('jpg', 'jpeg') else f'image/{extension}'
-				image_id = GridFS(db).put(
-					image,
-					filename=image.name,
-					content_type=content_type,
-				)
-				documento['imagen_promocional'] = image_id
+				uploaded = upload_trip_image(image)
+				uploaded_public_id = uploaded['public_id']
+				documento['imagen_promocional'] = uploaded['url']
+				documento['imagen_promocional_public_id'] = uploaded_public_id
 			result = db.viajes.insert_one(documento)
-			image_id = None
+			uploaded_public_id = None
 			viaje = db.viajes.find_one({'_id': result.inserted_id})
 			return Response(ViajeReadSerializer(viaje).data, status=status.HTTP_201_CREATED)
+		except CloudinaryConfigError as exc:
+			return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 		except (PyMongoError, ValueError, KeyError):
-			if 'image_id' in locals() and image_id is not None:
-				try:
-					GridFS(db).delete(image_id)
-				except PyMongoError:
-					logger.exception('No se pudo limpiar una imagen de viaje incompleta.')
+			_cleanup_cloudinary_image(uploaded_public_id)
 			return _error_servidor()
 		except Exception:
-			if 'image_id' in locals() and image_id is not None:
-				try:
-					GridFS(db).delete(image_id)
-				except PyMongoError:
-					logger.exception('No se pudo limpiar una imagen de viaje incompleta.')
+			_cleanup_cloudinary_image(uploaded_public_id)
+			logger.exception('Error inesperado al crear viaje.')
 			return _error_servidor()
 
 
@@ -291,12 +305,14 @@ class ViajeDetailView(PublicReadAPIView):
 		if not ObjectId.is_valid(viaje_id):
 			return Response({'detail': 'Identificador inválido.'}, status=status.HTTP_400_BAD_REQUEST)
 		object_id = ObjectId(viaje_id)
+		uploaded_public_id = None
 		try:
-			collection = _viajes_collection()
+			db = get_mongo_db()
+			collection = db.viajes
 			viaje_actual = collection.find_one({'_id': object_id})
 			if viaje_actual is None:
 				return Response({'detail': 'Viaje no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
-			vehiculo_actual = get_mongo_db().vehiculos.find_one({'_id': viaje_actual['patente_vehiculo']})
+			vehiculo_actual = db.vehiculos.find_one({'_id': viaje_actual['patente_vehiculo']})
 			if vehiculo_actual is None:
 				return Response({'detail': 'Vehículo asociado no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
 			payload = request.data
@@ -318,15 +334,16 @@ class ViajeDetailView(PublicReadAPIView):
 					'administrador_id': str(viaje_actual['administrador']['id_admin']),
 					'patente_vehiculo': vehiculo_actual['patente'],
 				}
-				payload.update(request.data)
+				incoming = request.data.dict() if hasattr(request.data, 'dict') else request.data
+				payload.update(incoming)
 			serializer = ViajeWriteSerializer(data=payload)
 			if not serializer.is_valid():
 				return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 			values = dict(serializer.validated_data)
 			values.pop('administrador_id', None)
-			values.pop('imagen_promocional', None)
+			image = values.pop('imagen_promocional', None)
 			values.pop('cupos_disponibles', None)
-			vehiculo, error = _resolver_referencias(get_mongo_db(), values)
+			vehiculo, error = _resolver_referencias(db, values)
 			if error:
 				return error
 			administrador = viaje_actual.get('administrador') or {
@@ -334,12 +351,25 @@ class ViajeDetailView(PublicReadAPIView):
 				'nombre': request.user.perfil.nombre_completo,
 			}
 			documento = _crear_documento(values, administrador, vehiculo, viaje_actual.get('asientos', []))
+			if image is not None:
+				uploaded = upload_trip_image(image)
+				uploaded_public_id = uploaded['public_id']
+				documento['imagen_promocional'] = uploaded['url']
+				documento['imagen_promocional_public_id'] = uploaded_public_id
 			collection.update_one({'_id': object_id}, {'$set': documento})
+			uploaded_public_id = None
+			if image is not None:
+				_cleanup_previous_trip_image(db, viaje_actual)
 			viaje = collection.find_one({'_id': object_id})
 			return Response(ViajeReadSerializer(viaje).data)
+		except CloudinaryConfigError as exc:
+			return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 		except (PyMongoError, ValueError, KeyError):
+			_cleanup_cloudinary_image(uploaded_public_id)
 			return _error_servidor()
 		except Exception:
+			_cleanup_cloudinary_image(uploaded_public_id)
+			logger.exception('Error inesperado al actualizar viaje.')
 			return _error_servidor()
 
 	@extend_schema(
@@ -353,7 +383,8 @@ class ViajeDetailView(PublicReadAPIView):
 		try:
 			db = get_mongo_db()
 			object_id = ObjectId(viaje_id)
-			if db.viajes.find_one({'_id': object_id}) is None:
+			viaje = db.viajes.find_one({'_id': object_id})
+			if viaje is None:
 				return Response({'detail': 'Viaje no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
 			if db.reservas.find_one({'viaje_reservado.id_viaje_reservado': object_id}):
 				return Response(
@@ -361,6 +392,7 @@ class ViajeDetailView(PublicReadAPIView):
 					status=status.HTTP_409_CONFLICT,
 				)
 			db.viajes.delete_one({'_id': object_id})
+			_cleanup_previous_trip_image(db, viaje)
 			return Response(status=status.HTTP_204_NO_CONTENT)
 		except Exception:
 			return _error_servidor()
