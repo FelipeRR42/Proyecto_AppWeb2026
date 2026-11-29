@@ -106,10 +106,48 @@ class WebpayApiTests(SimpleTestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('pago=aprobado', response['Location'])
         get_transaction.return_value.commit.assert_called_once_with(token)
+        trip_query = self.viajes.update_one.call_args.args[0]
+        self.assertEqual(trip_query['estado'], {'$in': ('programado', 'lleno')})
         self.assertEqual(self.viajes.update_one.call_args.args[1]['$set']['asientos.$[asiento].estado'], 'ocupado')
         reservation_update = self.reservas.update_one.call_args.args[1]
         self.assertEqual(reservation_update['$set']['estado'], 'confirmada')
         self.assertEqual(reservation_update['$push']['pagos']['estado'], 'completado')
+
+    @patch('reserva_de_asientos.webpay_views.get_mongo_db')
+    @patch('reserva_de_asientos.webpay_views.get_webpay_transaction')
+    def test_retorno_autorizado_no_confirma_viaje_cancelado(self, get_transaction, get_mongo_db):
+        token = 'token-integracion'
+        payment = {
+            'token': token,
+            'buy_order': 'orden-123',
+            'session_id': 'sesion-123',
+            'amount': 22000,
+            'estado': 'iniciada',
+        }
+        self.reservas.find_one.return_value = {
+            **self.reservation,
+            'pago_webpay': payment,
+        }
+        self.reservas.update_one.return_value = SimpleNamespace(modified_count=1)
+        self.viajes.update_one.return_value = SimpleNamespace(modified_count=0)
+        get_transaction.return_value.commit.return_value = {
+            'status': 'AUTHORIZED',
+            'response_code': 0,
+            'amount': 22000,
+            'buy_order': 'orden-123',
+            'session_id': 'sesion-123',
+        }
+        get_mongo_db.return_value = self.db
+
+        response = APIClient().get('/api/webpay/retorno/', {'token_ws': token})
+
+        self.assertIn('pago=vencido', response['Location'])
+        get_transaction.return_value.refund.assert_called_once_with(token, 22000)
+        reservation_updates = [call.args[1] for call in self.reservas.update_one.call_args_list]
+        self.assertNotIn(
+            'confirmada',
+            [update.get('$set', {}).get('estado') for update in reservation_updates],
+        )
 
     @patch('reserva_de_asientos.webpay_views.get_mongo_db')
     @patch('reserva_de_asientos.webpay_views.get_webpay_transaction')

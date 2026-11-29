@@ -25,8 +25,8 @@ export default function PassengerNotificationsPage() {
     setError('')
     try {
       setNotifications(await listNotifications())
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las notificaciones.')
+    } catch {
+      setError('No pudimos cargar tus avisos. Revisa tu conexión e inténtalo nuevamente.')
     } finally {
       setLoading(false)
     }
@@ -61,8 +61,8 @@ export default function PassengerNotificationsPage() {
           : item,
       ))
       announceNotificationChange()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo marcar como leída.')
+    } catch {
+      setError('No se pudo actualizar este aviso. Inténtalo nuevamente.')
     } finally {
       setUpdatingId(null)
     }
@@ -94,6 +94,12 @@ export default function PassengerNotificationsPage() {
         {error && <p className="account-form-message is-error" role="alert">{error}</p>}
         {loading ? (
           <p className="account-page-status" role="status">Cargando notificaciones…</p>
+        ) : error && notifications.length === 0 ? (
+          <div className="notification-empty">
+            <Bell size={23} aria-hidden="true" />
+            <h2>No pudimos cargar los avisos</h2>
+            <p>Usa “Actualizar” para intentarlo de nuevo.</p>
+          </div>
         ) : notifications.length ? (
           <div className="notification-list">
             {notifications.map((notification) => {

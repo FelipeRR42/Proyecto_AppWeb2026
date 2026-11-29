@@ -168,3 +168,7 @@ export async function createAdministrator(payload: {
 export async function createTrip(formData: FormData): Promise<void> {
   await request('/viajes/', { method: 'POST', body: formData })
 }
+
+export async function cancelTrip(tripId: string): Promise<void> {
+  await request(`/viajes/${encodeURIComponent(tripId)}/`, { method: 'DELETE' })
+}
