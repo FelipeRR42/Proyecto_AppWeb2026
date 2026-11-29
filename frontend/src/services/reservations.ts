@@ -15,6 +15,12 @@ export type Reservation = {
   bloqueado_hasta: string
 }
 
+export type ReservationDetails = Reservation & {
+  id_viaje: string
+  tipo_viaje: 'ida' | 'ida_vuelta'
+  asientos_reservados: { num_asiento: number }[]
+}
+
 export type WebpayPayment = {
   token: string
   url: string
@@ -113,6 +119,60 @@ export async function createReservation(payload: {
     id_reserva: response.id_reserva,
     estado: response.estado,
     bloqueado_hasta: response.bloqueado_hasta,
+  }
+}
+
+export async function getReservationDetails(reservationId: string): Promise<ReservationDetails> {
+  const response = await authenticatedFetch(
+    `/reservas/${encodeURIComponent(reservationId)}/`,
+    { headers: { Accept: 'application/json' } },
+  )
+  if (!response.ok) throw new Error(await getErrorMessage(response))
+
+  const data: unknown = await response.json()
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    !('id_reserva' in data) ||
+    data.id_reserva !== reservationId ||
+    !('id_viaje' in data) ||
+    typeof data.id_viaje !== 'string' ||
+    !('estado' in data) ||
+    typeof data.estado !== 'string' ||
+    !('tipo_viaje' in data) ||
+    (data.tipo_viaje !== 'ida' && data.tipo_viaje !== 'ida_vuelta') ||
+    !('asientos_reservados' in data) ||
+    !Array.isArray(data.asientos_reservados) ||
+    !data.asientos_reservados.every(
+      (seat) =>
+        typeof seat === 'object' &&
+        seat !== null &&
+        'num_asiento' in seat &&
+        typeof seat.num_asiento === 'number',
+    ) ||
+    !('bloqueado_hasta' in data) ||
+    (data.bloqueado_hasta !== null &&
+      typeof data.bloqueado_hasta !== 'string')
+  ) {
+    throw new Error('La API devolvió una respuesta de reserva con un formato inesperado.')
+  }
+
+  if (
+    data.bloqueado_hasta !== null &&
+    Number.isNaN(Date.parse(data.bloqueado_hasta))
+  ) {
+    throw new Error('La API devolvió un vencimiento de bloqueo inválido.')
+  }
+
+  return {
+    id_reserva: data.id_reserva,
+    id_viaje: data.id_viaje,
+    estado: data.estado,
+    tipo_viaje: data.tipo_viaje,
+    asientos_reservados: data.asientos_reservados.map((seat) => ({
+      num_asiento: seat.num_asiento,
+    })),
+    bloqueado_hasta: data.bloqueado_hasta ?? '',
   }
 }
 
