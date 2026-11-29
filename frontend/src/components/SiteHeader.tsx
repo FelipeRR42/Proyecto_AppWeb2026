@@ -141,7 +141,7 @@ export default function SiteHeader() {
           </>
         ) : (
           <>
-            <a className="account-button" href="/login">
+            <a className="account-button" href="/ingresar">
               Ingresar
             </a>
             <a className="account-button account-button-primary" href="/registro">

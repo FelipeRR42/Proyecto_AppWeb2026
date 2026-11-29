@@ -829,7 +829,7 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (!sessionUser || sessionUser.role !== 'administrador') {
-      window.location.replace('/login')
+      window.location.replace('/admin/login')
     }
   }, [sessionUser?.role])
 
@@ -848,7 +848,7 @@ export default function AdminPanel() {
     setLogoutError(null)
     try {
       await logoutSession()
-      window.location.assign('/login')
+      window.location.assign('/admin/login')
     } catch (reason) {
       setLogoutError(reason instanceof Error ? reason.message : 'No se pudo cerrar la sesión.')
     }

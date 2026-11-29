@@ -13,6 +13,8 @@ import TripsSection from './components/TripsSection'
 import { getTripById } from './services/trips'
 import type { Trip } from './types/trip'
 import AdminPanel from './components/AdminPanel'
+import AdminLoginPage from './components/AdminLoginPage'
+import { AdminRoute } from './components/AuthGuards'
 
 function tripIdFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/viajes\/([^/]+)\/asientos\/?$/)
@@ -132,9 +134,16 @@ export default function App() {
   }, [selectedTripId, selectedTripReloadKey])
 
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
-  if (pathname === '/login') return <LoginPage />
+  if (pathname === '/login' || pathname === '/ingresar') return <LoginPage />
   if (pathname === '/registro') return <RegisterPage />
-  if (pathname === '/admin') return <AdminPanel />
+  if (pathname === '/admin/login') return <AdminLoginPage />
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return (
+      <AdminRoute>
+        <AdminPanel />
+      </AdminRoute>
+    )
+  }
   if (pathname === '/perfil') return <PassengerProfilePage />
   if (pathname === '/notificaciones') return <PassengerNotificationsPage />
 
@@ -188,11 +197,12 @@ export default function App() {
         )}
       </main>
       <footer className="site-footer">
-        <a className="brand footer-brand" href="#inicio">
+        <a className="brand footer-brand" href="/">
           <span className="brand-icon"><BusFront size={15} aria-hidden="true" /></span>
           <span>MiTransporte</span>
         </a>
         <p>Tu viaje al concierto, sin complicaciones.</p>
+        <a className="footer-admin-link" href="/admin/login">Acceso Administración</a>
       </footer>
     </>
   )

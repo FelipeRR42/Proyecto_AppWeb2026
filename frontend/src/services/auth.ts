@@ -12,6 +12,8 @@ export interface SessionUser {
 export interface LoginResponse {
   role: UserRole
   nombre_completo: string
+  is_staff?: boolean
+  is_superuser?: boolean
 }
 
 export interface PassengerProfile {
@@ -219,17 +221,31 @@ export async function login(
     throw new Error('El servidor devolvió una respuesta de inicio de sesión inválida.')
   }
 
-  const role = data.role
+  const rawRole = data.role
   const nombreCompleto = data.nombre_completo
+  const isStaff = data.is_staff === true
+  const isSuperuser = data.is_superuser === true
+  const role: UserRole =
+    rawRole === 'administrador' || isStaff || isSuperuser
+      ? 'administrador'
+      : rawRole === 'pasajero'
+        ? 'pasajero'
+        : 'pasajero'
 
   if (
-    (role !== 'pasajero' && role !== 'administrador') ||
+    (rawRole !== 'pasajero' && rawRole !== 'administrador' &&
+      !isStaff && !isSuperuser) ||
     typeof nombreCompleto !== 'string'
   ) {
     throw new Error('El servidor devolvió datos de sesión incompletos o inválidos.')
   }
 
-  return { role, nombre_completo: nombreCompleto }
+  return {
+    role,
+    nombre_completo: nombreCompleto,
+    is_staff: isStaff,
+    is_superuser: isSuperuser,
+  }
 }
 
 export async function getCurrentPassengerProfile(): Promise<PassengerProfile> {
