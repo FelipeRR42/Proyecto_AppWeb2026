@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Bell, Check, RefreshCw } from 'lucide-react'
 import SiteHeader from './SiteHeader'
 import {
+  announceNotificationChange,
   listNotifications,
   markNotificationRead,
   type AppNotification,
@@ -59,6 +60,7 @@ export default function PassengerNotificationsPage() {
             }
           : item,
       ))
+      announceNotificationChange()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo marcar como leída.')
     } finally {

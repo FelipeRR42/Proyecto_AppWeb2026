@@ -455,3 +455,39 @@ class NotificacionReadView(APIView):
         except Exception:
             logger.exception('Error inesperado al marcar notificación como leída.')
             return _error_servidor()
+
+
+class NotificacionUnreadCountView(APIView):
+    permission_classes = [IsPassengerOrAdministrator]
+
+    @extend_schema(
+        operation_id='notificaciones_contar_no_leidas',
+        summary='Contar notificaciones sin leer del pasajero autenticado',
+        responses={
+            200: OpenApiResponse(description='Cantidad de notificaciones sin leer.'),
+            403: OpenApiResponse(description='Acción disponible solo para pasajeros.'),
+            500: ERROR_500,
+        },
+    )
+    def get(self, request):
+        if is_app_administrator(request.user):
+            return Response(
+                {'detail': 'Esta acción está disponible solo para pasajeros.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            count = get_mongo_db().notificaciones.count_documents({
+                'destinatarios': {
+                    '$elemMatch': {
+                        'id_pasajero': str(request.user.pk),
+                        'leido': False,
+                    },
+                },
+            })
+            return Response({'sin_leer': count})
+        except PyMongoError:
+            logger.exception('Error al contar notificaciones sin leer.')
+            return _error_servidor()
+        except Exception:
+            logger.exception('Error inesperado al contar notificaciones sin leer.')
+            return _error_servidor()

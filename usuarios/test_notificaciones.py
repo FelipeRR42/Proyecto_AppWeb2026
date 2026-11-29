@@ -191,6 +191,28 @@ class NotificacionApiTests(TestCase):
         )
 
     @patch('usuarios.notificacion_views.get_mongo_db')
+    def test_contador_devuelve_solo_notificaciones_sin_leer_del_pasajero(
+        self,
+        get_mongo_db,
+    ):
+        self.client.force_authenticate(user=self.pasajero_account)
+        self.notificaciones.count_documents.return_value = 2
+        get_mongo_db.return_value = self.db
+
+        respuesta = self.client.get('/api/notificaciones/sin-leer/')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.data, {'sin_leer': 2})
+        self.notificaciones.count_documents.assert_called_once_with({
+            'destinatarios': {
+                '$elemMatch': {
+                    'id_pasajero': str(self.pasajero_id),
+                    'leido': False,
+                },
+            },
+        })
+
+    @patch('usuarios.notificacion_views.get_mongo_db')
     def test_crear_aviso_para_pasajeros_con_reserva_de_un_viaje(self, get_mongo_db):
         trip_id = ObjectId()
         self.db.viajes = MagicMock()

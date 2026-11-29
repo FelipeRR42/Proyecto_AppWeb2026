@@ -1,5 +1,7 @@
 import { authenticatedFetch } from './reservations'
 
+const NOTIFICATION_CHANGE_EVENT = 'mibus-notifications-change'
+
 export type NotificationAudience =
   | { tipo: 'todos' }
   | { tipo: 'viaje'; id_viaje: string }
@@ -109,6 +111,35 @@ export async function listNotifications(): Promise<AppNotification[]> {
     throw new Error('La API devolvió una lista de notificaciones inválida.')
   }
   return value.map(parseNotification)
+}
+
+export async function getUnreadNotificationCount(): Promise<number> {
+  const response = await authenticatedFetch('/notificaciones/sin-leer/', {
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) throw new Error(await responseError(response))
+  const value: unknown = await response.json()
+  if (
+    !isRecord(value) ||
+    typeof value.sin_leer !== 'number' ||
+    !Number.isInteger(value.sin_leer) ||
+    value.sin_leer < 0
+  ) {
+    throw new Error('La API devolvió una cantidad de notificaciones inválida.')
+  }
+  return value.sin_leer
+}
+
+export function announceNotificationChange(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(NOTIFICATION_CHANGE_EVENT))
+  }
+}
+
+export function subscribeToNotificationChanges(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined
+  window.addEventListener(NOTIFICATION_CHANGE_EVENT, listener)
+  return () => window.removeEventListener(NOTIFICATION_CHANGE_EVENT, listener)
 }
 
 export async function createNotification(payload: {

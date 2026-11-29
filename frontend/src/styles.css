@@ -3277,11 +3277,33 @@ body {
 }
 
 .account-nav-link {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
 }
+
+.notification-count-badge,
+.notification-count-error {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 4px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notification-count-badge { background: #dc2626; }
+.notification-count-error { background: #d97706; font-size: 9px; }
 
 .account-page {
   width: min(760px, calc(100% - 40px));
@@ -3530,7 +3552,9 @@ body {
   .admin-notification-form,
   .admin-notification-history { padding: 16px; }
   .account-profile { display: none; }
-  .account-nav-link span { display: none; }
+  .account-nav-link > span:not(.notification-count-badge):not(.notification-count-error) {
+    display: none;
+  }
   .account-nav-link { width: 34px; min-width: 34px; padding: 0; }
 }
 
