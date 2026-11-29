@@ -125,6 +125,81 @@ class AuthenticationApiTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
+    def test_passenger_can_update_profile_and_change_password_with_rotated_jwts(self):
+        account = get_user_model().objects.create_user(
+            username='profile-edit',
+            email='profile-edit@example.test',
+            password='Clave-segura-2026!',
+        )
+        profile = Usuario.objects.create(
+            cuenta=account,
+            nombre_completo='Ana Pérez',
+            telefono='5551234',
+            direccion_retorno='Av. Central 123',
+        )
+        self.client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = str(
+            AccessToken.for_user(account),
+        )
+        headers = self._csrf_headers()
+
+        response = self.client.patch(
+            '/api/auth/profile/',
+            {
+                'nombre_completo': 'Ana Soto',
+                'correo_electronico': 'ANA.SOTO@example.test',
+                'telefono': '5559876',
+                'direccion_retorno_predeterminada': 'Calle Nueva 45',
+                'contrasenia_actual': 'Clave-segura-2026!',
+                'contrasenia_nueva': 'Nueva-clave-segura-2026!',
+            },
+            format='json',
+            **headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {
+            'nombre_completo': 'Ana Soto',
+            'correo_electronico': 'ana.soto@example.test',
+            'telefono': '5559876',
+            'direccion_retorno_predeterminada': 'Calle Nueva 45',
+        })
+        account.refresh_from_db()
+        profile.refresh_from_db()
+        self.assertTrue(account.check_password('Nueva-clave-segura-2026!'))
+        self.assertEqual(account.email, 'ana.soto@example.test')
+        self.assertEqual(account.username, 'ana.soto@example.test')
+        self.assertEqual(profile.nombre_completo, 'Ana Soto')
+        self.assertEqual(
+            AccessToken(response.cookies[settings.JWT_ACCESS_COOKIE_NAME].value)['user_id'],
+            str(account.pk),
+        )
+        self.assertTrue(response.cookies[settings.JWT_REFRESH_COOKIE_NAME]['httponly'])
+
+    def test_profile_password_update_requires_the_current_password(self):
+        account = get_user_model().objects.create_user(
+            username='profile-password',
+            email='profile-password@example.test',
+            password='Clave-segura-2026!',
+        )
+        Usuario.objects.create(cuenta=account, nombre_completo='Ana Pérez')
+        self.client.cookies[settings.JWT_ACCESS_COOKIE_NAME] = str(
+            AccessToken.for_user(account),
+        )
+
+        response = self.client.patch(
+            '/api/auth/profile/',
+            {
+                'contrasenia_actual': 'incorrecta',
+                'contrasenia_nueva': 'Otra-clave-segura-2026!',
+            },
+            format='json',
+            **self._csrf_headers(),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        account.refresh_from_db()
+        self.assertTrue(account.check_password('Clave-segura-2026!'))
+
     def test_login_rejects_incorrect_password(self):
         account = get_user_model().objects.create_user(
             username='ana',

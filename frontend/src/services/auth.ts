@@ -80,6 +80,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function parsePassengerProfile(data: unknown): PassengerProfile {
+  if (
+    !isRecord(data) ||
+    typeof data.nombre_completo !== 'string' ||
+    typeof data.correo_electronico !== 'string' ||
+    typeof data.telefono !== 'string' ||
+    typeof data.direccion_retorno_predeterminada !== 'string'
+  ) {
+    throw new Error('El servidor devolvió datos de perfil incompletos o inválidos.')
+  }
+  return {
+    nombre_completo: data.nombre_completo,
+    correo_electronico: data.correo_electronico,
+    telefono: data.telefono,
+    direccion_retorno_predeterminada: data.direccion_retorno_predeterminada,
+  }
+}
+
 function getErrorMessage(data: unknown, fallback: string): string {
   if (!isRecord(data)) return fallback
 
@@ -246,22 +264,53 @@ export async function getCurrentPassengerProfile(): Promise<PassengerProfile> {
     throw new Error(getErrorMessage(data, 'No se pudieron cargar los datos del perfil.'))
   }
 
-  if (
-    !isRecord(data) ||
-    typeof data.nombre_completo !== 'string' ||
-    typeof data.correo_electronico !== 'string' ||
-    typeof data.telefono !== 'string' ||
-    typeof data.direccion_retorno_predeterminada !== 'string'
-  ) {
-    throw new Error('El servidor devolvió datos de perfil incompletos o inválidos.')
+  return parsePassengerProfile(data)
+}
+
+export async function updateCurrentPassengerProfile(payload: {
+  nombre_completo: string
+  correo_electronico: string
+  telefono: string
+  direccion_retorno_predeterminada: string
+  contrasenia_actual?: string
+  contrasenia_nueva?: string
+}): Promise<PassengerProfile> {
+  const sendRequest = async () => {
+    try {
+      return await fetch(`${API_URL}/auth/profile/`, {
+        method: 'PATCH',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-CSRFToken': await getCsrfToken(),
+        },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      })
+    } catch {
+      throw new Error('No pudimos conectar con el servidor. Inténtalo nuevamente.')
+    }
   }
 
-  return {
-    nombre_completo: data.nombre_completo,
-    correo_electronico: data.correo_electronico,
-    telefono: data.telefono,
-    direccion_retorno_predeterminada: data.direccion_retorno_predeterminada,
+  let response = await sendRequest()
+  if (response.status === 401) {
+    if (!(await refreshAccessToken())) {
+      throw new Error('Tu sesión venció o ya no es válida. Inicia sesión nuevamente.')
+    }
+    response = await sendRequest()
   }
+
+  let data: unknown
+  try {
+    data = await response.json()
+  } catch {
+    data = null
+  }
+  if (!response.ok) {
+    if (response.status === 401) clearSession()
+    throw new Error(getErrorMessage(data, 'No se pudieron guardar los cambios del perfil.'))
+  }
+  return parsePassengerProfile(data)
 }
 
 export function getSessionUser(): SessionUser | null {

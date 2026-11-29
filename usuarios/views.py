@@ -32,6 +32,7 @@ from .serializers import (
 	AdministradorWriteSerializer,
 	LoginWriteSerializer,
 	PasajeroWriteSerializer,
+	PerfilPasajeroUpdateSerializer,
 	RegistroWriteSerializer,
 	UsuarioReadSerializer,
 	UsuarioWriteSerializer,
@@ -342,6 +343,109 @@ class CurrentUserProfileView(APIView):
 			'telefono': profile.telefono,
 			'direccion_retorno_predeterminada': profile.direccion_retorno,
 		})
+
+	@extend_schema(
+		operation_id='auth_update_profile',
+		summary='Actualizar el perfil del pasajero autenticado',
+		request=PerfilPasajeroUpdateSerializer,
+		responses={
+			200: OpenApiResponse(description='Perfil actualizado. Si cambia la contraseña, se renuevan las cookies JWT.'),
+			400: OpenApiResponse(description='Datos inválidos o contraseña actual incorrecta.'),
+			403: OpenApiResponse(description='Solo los pasajeros pueden actualizar este perfil.'),
+			409: OpenApiResponse(description='El correo electrónico ya está en uso.'),
+		},
+	)
+	def patch(self, request):
+		try:
+			profile = request.user.perfil
+		except Usuario.DoesNotExist:
+			return Response(
+				{'detail': 'No se encontró el perfil de la cuenta autenticada.'},
+				status=status.HTTP_404_NOT_FOUND,
+			)
+		if profile.rol != Usuario.Rol.PASAJERO:
+			return Response(
+				{'detail': 'Solo los pasajeros pueden actualizar este perfil.'},
+				status=status.HTTP_403_FORBIDDEN,
+			)
+
+		serializer = PerfilPasajeroUpdateSerializer(data=request.data)
+		if not serializer.is_valid():
+			return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+		values = serializer.validated_data
+		account = request.user
+		email = values.get('correo_electronico', account.email).strip().lower()
+		email_changed = email != account.email.lower()
+		username = _username_for_email(email) if email_changed else account.username
+
+		if 'contrasenia_actual' in values and not account.check_password(
+			values['contrasenia_actual'],
+		):
+			return Response(
+				{'contrasenia_actual': ['La contraseña actual es incorrecta.']},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+
+		if _cuenta_duplicada(email, username, exclude_id=account.pk):
+			return Response(
+				{'correo_electronico': ['Ya existe una cuenta con este correo.']},
+				status=status.HTTP_409_CONFLICT,
+			)
+
+		nombre_completo = values.get('nombre_completo', profile.nombre_completo)
+		if 'contrasenia_nueva' in values:
+			try:
+				_validar_contrasenia(
+					values['contrasenia_nueva'],
+					email,
+					nombre_completo,
+				)
+			except DjangoValidationError as error:
+				return Response(
+					{'contrasenia_nueva': error.messages},
+					status=status.HTTP_400_BAD_REQUEST,
+				)
+
+		try:
+			with transaction.atomic():
+				if email_changed:
+					account.email = email
+					account.username = username
+					account.save(update_fields=['email', 'username'])
+
+				profile.nombre_completo = nombre_completo
+				profile.telefono = values.get('telefono', profile.telefono)
+				profile.direccion_retorno = values.get(
+					'direccion_retorno_predeterminada',
+					profile.direccion_retorno,
+				)
+				profile.save(update_fields=[
+					'nombre_completo',
+					'telefono',
+					'direccion_retorno',
+				])
+
+				password_changed = 'contrasenia_nueva' in values
+				if password_changed:
+					account.set_password(values['contrasenia_nueva'])
+					account.save(update_fields=['password'])
+		except IntegrityError:
+			return Response(
+				{'correo_electronico': ['Ya existe una cuenta con este correo.']},
+				status=status.HTTP_409_CONFLICT,
+			)
+
+		response = Response({
+			'nombre_completo': profile.nombre_completo,
+			'correo_electronico': account.email,
+			'telefono': profile.telefono,
+			'direccion_retorno_predeterminada': profile.direccion_retorno,
+		})
+		if password_changed:
+			refresh = RefreshToken.for_user(account)
+			set_access_cookie(response, str(refresh.access_token))
+			set_refresh_cookie(response, str(refresh))
+		return response
 
 
 class RefreshCookieView(APIView):
